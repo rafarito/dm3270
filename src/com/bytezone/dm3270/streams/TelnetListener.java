@@ -2,12 +2,12 @@ package com.bytezone.dm3270.streams;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.concurrent.Executor;
 
-import com.bytezone.dm3270.application.Console.Function;
+import com.bytezone.dm3270.runtime.TerminalFunction;
 import com.bytezone.dm3270.buffers.Buffer;
 import com.bytezone.dm3270.buffers.ReplyBuffer;
 import com.bytezone.dm3270.commands.Command;
-import com.bytezone.dm3270.display.Screen;
 import com.bytezone.dm3270.extended.BindCommand;
 import com.bytezone.dm3270.extended.CommandHeader;
 import com.bytezone.dm3270.extended.CommandHeader.DataType;
@@ -17,7 +17,7 @@ import com.bytezone.dm3270.extended.UnbindCommand;
 import com.bytezone.dm3270.session.Session;
 import com.bytezone.dm3270.session.SessionRecord;
 import com.bytezone.dm3270.session.SessionRecord.SessionRecordType;
-import com.bytezone.dm3270.streams.TelnetSocket.Source;
+import com.bytezone.dm3270.runtime.Source;
 import com.bytezone.dm3270.telnet.TN3270ExtendedSubcommand;
 import com.bytezone.dm3270.telnet.TelnetCommand;
 import com.bytezone.dm3270.telnet.TelnetCommandProcessor;
@@ -26,7 +26,6 @@ import com.bytezone.dm3270.telnet.TelnetSubcommand;
 import com.bytezone.dm3270.telnet.TerminalTypeSubcommand;
 import com.bytezone.dm3270.utilities.Dm3270Utility;
 
-import javafx.application.Platform;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,12 +36,15 @@ public class TelnetListener implements BufferListener, TelnetCommandProcessor
 {
   private static final Logger logger = LoggerFactory.getLogger (TelnetListener.class);
 
+  // Executor da thread de UI (Platform::runLater em producao, Runnable::run em testes).
+  private final Executor uiThread;
+
   private final Session session;
   private final Source source;
 
   private final TelnetState telnetState;
-  private final Function function;
-  private final Screen screen;
+  private final TerminalFunction function;
+  private final SessionDisplay screen;
 
   private CommandHeader currentCommandHeader;
   private LocalDateTime currentDateTime;
@@ -54,10 +56,11 @@ public class TelnetListener implements BufferListener, TelnetCommandProcessor
   // Use this when recording the session in SPY mode, or replaying the session
   // in REPLAY mode.
   // ---------------------------------------------------------------------------------//
-  public TelnetListener (Source source, Session session, Function function, Screen screen,
-      TelnetState telnetState)
+  public TelnetListener (Source source, Session session, TerminalFunction function,
+      SessionDisplay screen, TelnetState telnetState, Executor uiThread)
   // ---------------------------------------------------------------------------------//
   {
+    this.uiThread = uiThread;
     this.screen = screen;
     this.telnetState = telnetState;
     this.function = function;
@@ -68,17 +71,19 @@ public class TelnetListener implements BufferListener, TelnetCommandProcessor
 
   // Use this when not recording the session and running in TERMINAL mode.
   // ---------------------------------------------------------------------------------//
-  public TelnetListener (Screen screen, TelnetState telnetState)
+  public TelnetListener (SessionDisplay screen, TerminalFunction function,
+      TelnetState telnetState, Executor uiThread)
   // ---------------------------------------------------------------------------------//
   {
+    this.uiThread = uiThread;
     this.screen = screen;
     this.telnetState = telnetState;
-    this.function = screen.getFunction ();        // should be TERMINAL
+    this.function = function;
 
     this.source = Source.SERVER;                  // listening to a server
     this.session = null;
 
-    assert function == Function.TERMINAL;
+    assert function == TerminalFunction.TERMINAL;
   }
 
   // This method is always called with a copy of the original buffer. It can be
@@ -103,7 +108,7 @@ public class TelnetListener implements BufferListener, TelnetCommandProcessor
 
     telnetProcessor.listen (buffer);     // will call one of the processXXX routines
 
-    if (function == Function.TERMINAL)
+    if (function == TerminalFunction.TERMINAL)
       telnetState.setLastAccess (dateTime, buffer.length);
   }
 
@@ -112,7 +117,7 @@ public class TelnetListener implements BufferListener, TelnetCommandProcessor
   public void close ()
   // ---------------------------------------------------------------------------------//
   {
-    Platform.runLater ( () -> screen.displayText (telnetState.getSummary ()));
+    uiThread.execute ( () -> screen.displayText (telnetState.getSummary ()));
   }
 
   // ---------------------------------------------------------------------------------//
@@ -231,12 +236,12 @@ public class TelnetListener implements BufferListener, TelnetCommandProcessor
       session.add (sessionRecord);
     }
 
-    if (function == Function.TERMINAL)
+    if (function == TerminalFunction.TERMINAL)
     {
       if (sessionRecordType == SessionRecordType.TELNET)      // no gui involved
         processMessage (message);
       else
-        Platform.runLater ( () -> processMessage (message));
+        uiThread.execute ( () -> processMessage (message));
     }
   }
 

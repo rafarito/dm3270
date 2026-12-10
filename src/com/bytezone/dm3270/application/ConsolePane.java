@@ -4,13 +4,23 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Optional;
 
+import com.bytezone.dm3270.display.ConsoleView;
 import com.bytezone.dm3270.application.Parameters.SiteParameters;
 import com.bytezone.dm3270.attributes.StartFieldAttribute;
 import com.bytezone.dm3270.commands.AIDCommand;
-import com.bytezone.dm3270.display.*;
+import com.bytezone.dm3270.display.FontManager;
+import com.bytezone.dm3270.display.HistoryManager;
+import com.bytezone.dm3270.display.HistoryScreen;
+import com.bytezone.dm3270.display.Screen;
 import com.bytezone.dm3270.extended.CommandHeader;
 import com.bytezone.dm3270.extended.TN3270ExtendedCommand;
 import com.bytezone.dm3270.plugins.PluginsStage;
+import com.bytezone.dm3270.screen.CursorMoveListener;
+import com.bytezone.dm3270.screen.Field;
+import com.bytezone.dm3270.screen.FieldChangeListener;
+import com.bytezone.dm3270.screen.KeyboardStatusChangedEvent;
+import com.bytezone.dm3270.screen.KeyboardStatusListener;
+import com.bytezone.dm3270.screen.ScreenDimensions;
 import com.bytezone.dm3270.streams.TelnetListener;
 import com.bytezone.dm3270.streams.TelnetState;
 import com.bytezone.dm3270.streams.TerminalServer;
@@ -35,8 +45,8 @@ import javafx.scene.text.Font;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class ConsolePane extends BorderPane
-    implements FieldChangeListener, CursorMoveListener, KeyboardStatusListener
+public class ConsolePane extends BorderPane implements FieldChangeListener,
+    CursorMoveListener, KeyboardStatusListener, ConsoleView, ConsoleKeyTarget
 {
   private static final Logger logger = LoggerFactory.getLogger (ConsolePane.class);
   private final static int MARGIN = 4;
@@ -94,7 +104,7 @@ public class ConsolePane extends BorderPane
 
     // allow null for replay testing
     if (server == null || server.getPlugins ())
-      menuBar.getMenus ().add (pluginsStage.getMenu (server));
+      menuBar.getMenus ().add (pluginsStage.getMenu ());
 
     setTop (menuBar);
     setCenter (canvasContainer);
@@ -261,13 +271,17 @@ public class ConsolePane extends BorderPane
     }
   }
 
-  void back ()
+  // called from ConsoleKeyPress.handle (KeyEvent e), via ConsoleKeyTarget
+  @Override
+  public void back ()
   {
     if (screenHistory != null && screenHistory.hasPrevious ())
       changeScreen (screenHistory.previous ());
   }
 
-  void forward ()
+  // called from ConsoleKeyPress.handle (KeyEvent e), via ConsoleKeyTarget
+  @Override
+  public void forward ()
   {
     if (screenHistory != null && screenHistory.hasNext ())
       changeScreen (screenHistory.next ());
@@ -316,7 +330,6 @@ public class ConsolePane extends BorderPane
   }
 
   // called from Console.startSelectedFunction()
-  // called from Terminal.start()
   void connect ()
   {
     if (server == null)
@@ -326,10 +339,12 @@ public class ConsolePane extends BorderPane
     telnetState.setDo3270Extended (server.getExtended ());
     telnetState.setDoTerminalType (true);
 
-    telnetListener = new TelnetListener (screen, telnetState);
+    telnetListener = new TelnetListener (screen, screen.getFunction (), telnetState,
+        Platform::runLater);
     terminalServer =
         new TerminalServer (server.getURL (), server.getPort (), telnetListener,
                             server.getSsl (), server.getTrustAll ());
+    terminalServer.setConnectionListener (this::reportConnectionFailure);
     telnetState.setTerminalServer (terminalServer);
 
     terminalServerThread = new Thread (terminalServer);
@@ -337,6 +352,22 @@ public class ConsolePane extends BorderPane
 
     if (server.getSsl () && server.getTrustAll ())
       setStatusText ("⚠ SSL sem validação de certificado (Trust All)");
+  }
+
+  // Chamado da thread do TerminalServer quando connect() falha; atualiza a UI via JavaFX.
+  // ---------------------------------------------------------------------------------//
+  private void reportConnectionFailure (String host, int port, String reason)
+  // ---------------------------------------------------------------------------------//
+  {
+    String target = String.format ("%s:%d", host, port);
+    String message = String.format ("Nao foi possivel conectar a %s%n%n%s", target, reason);
+
+    Platform.runLater ( () ->
+    {
+      setStatusText (String.format ("⚠ sem conexao com %s", target));
+      screen.displayText (message);
+      Dm3270Utility.showAlert (message);
+    });
   }
 
   public void disconnect ()

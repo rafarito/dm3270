@@ -1,14 +1,15 @@
 package com.bytezone.dm3270.application;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.Optional;
 import java.util.prefs.Preferences;
 
+import com.bytezone.dm3270.datasets.DatasetStore;
+import com.bytezone.dm3270.database.QueuedDatasetStore;
+import com.bytezone.dm3270.runtime.TerminalFunction;
+import com.bytezone.dm3270.runtime.TerminalModel;
 import com.bytezone.dm3270.display.Screen;
-import com.bytezone.dm3270.display.ScreenDimensions;
+import com.bytezone.dm3270.screen.ScreenDimensions;
 import com.bytezone.dm3270.plugins.PluginsStage;
 import com.bytezone.dm3270.session.Session;
 import com.bytezone.dm3270.streams.TelnetState;
@@ -20,6 +21,7 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
+import javafx.scene.control.MenuItem;
 import javafx.stage.Stage;
 
 import org.slf4j.Logger;
@@ -28,9 +30,6 @@ import org.slf4j.LoggerFactory;
 public class Console extends Application
 {
   private static final Logger logger = LoggerFactory.getLogger (Console.class);
-  private static final int MAINFRAME_EMULATOR_PORT = 5555;
-  private static final Site DEFAULT_MAINFRAME =
-      new Site ("mainframe", "localhost", MAINFRAME_EMULATOR_PORT, true, 2, false, false, false, "");
 
   private Stage primaryStage;
   private Rectangle2D primaryScreenBounds;
@@ -50,9 +49,18 @@ public class Console extends Application
   private MainframeStage mainframeStage;
   private PluginsStage pluginsStage;
 
-  public enum Function
+  private final LaunchTarget stages = new Stages ();
+  private LaunchCoordinator coordinator;
+
+  // JavaFX exige construtor publico sem argumentos; init() preenche prefs.
+  public Console ()
   {
-    SPY, REPLAY, TERMINAL, TEST
+  }
+
+  // Injeta prefs nos testes sem passar por init() / Application.launch().
+  Console (Preferences prefs)
+  {
+    this.prefs = prefs;
   }
 
   @Override
@@ -64,14 +72,6 @@ public class Console extends Application
     for (String raw : getParameters ().getRaw ())
       if (raw.equalsIgnoreCase ("-reset"))
         prefs.clear ();
-
-    if (false)
-    {
-      String[] keys = prefs.keys ();
-      Arrays.sort (keys);
-      for (String key : keys)
-        logger.info (String.format ("%-18s : %s", key, prefs.get (key, "")));
-    }
   }
 
   @Override
@@ -81,146 +81,73 @@ public class Console extends Application
     primaryStage.setOnCloseRequest (e -> Platform.exit ());
     primaryStage.setResizable (true);
 
-    pluginsStage = new PluginsStage (prefs);
-    optionStage = new OptionStage (prefs, pluginsStage);
+    pluginsStage = createPluginsStage ();
+    optionStage = createOptionStage (pluginsStage.getEditMenuItem ());
 
     primaryScreenBounds = javafx.stage.Screen.getPrimary ().getVisualBounds ();
-    if (false)
-      logger.debug ("{}", javafx.stage.Screen.getPrimary ().getDpi ());
 
-    optionStage.okButton.setOnAction (e -> startSelectedFunction ());
-    optionStage.cancelButton.setOnAction (e -> optionStage.hide ());
+    coordinator = new LaunchCoordinator (stages, telnetState, Platform::runLater);
+    optionStage.setOnConnect (coordinator::launch);
     optionStage.show ();
   }
 
-  private void startSelectedFunction ()
+  // Fabricas de pacote para os testes substituirem Stages que acessam disco ou abrem GUI.
+  // ---------------------------------------------------------------------------------//
+  PluginsStage createPluginsStage ()
+  // ---------------------------------------------------------------------------------//
   {
-    optionStage.hide ();
-    String errorMessage = "";
-
-    Optional<Site> optionalServerSite =
-        optionStage.serverSitesListStage.getSelectedSite ();
-    Optional<Site> optionalClientSite =
-        optionStage.clientSitesListStage.getSelectedSite ();
-
-    String optionText =
-        (String) optionStage.functionsGroup.getSelectedToggle ().getUserData ();
-    switch (optionText)
-    {
-      case "Replay":
-        Path path = Paths
-            .get (optionStage.spyFolder + "/" + optionStage.fileComboBox.getValue ());
-        if (!Files.exists (path))
-          errorMessage = path + " does not exist";
-        else
-          try
-          {
-            Session session = new Session (telnetState, path);   // can throw Exception
-            alternateScreenDimensions = session.getScreenDimensions ();
-
-            Optional<Site> serverSite = optionStage.serverSitesListStage
-                .getSelectedSite (session.getServerName ());
-            if (serverSite.isPresent ())
-            {
-              Site site = serverSite.get ();
-              setConsolePane (createScreen (Function.REPLAY, site), site);
-            }
-            else
-            {
-              logger.warn ("Couldn't find the server site for {}",
-                  session.getServerName ());
-              setConsolePane (createScreen (Function.REPLAY, null), null);
-            }
-
-            replayStage = new ReplayStage (session, path, prefs, screen);
-            replayStage.show ();
-          }
-          catch (Exception e)
-          {
-            logger.error ("Error creating replay window", e);
-            errorMessage = "Error creating replay window";
-          }
-
-        break;
-
-      case "Terminal":
-        if (optionalServerSite.isPresent ())
-        {
-          Site serverSite = optionalServerSite.get ();
-          setModel (serverSite);
-          setConsolePane (createScreen (Function.TERMINAL, serverSite), serverSite);
-          consolePane.connect ();
-        }
-        else
-          errorMessage = "No server selected";
-
-        break;
-
-      case "Spy":
-        if (!optionalServerSite.isPresent ())
-          errorMessage = "No server selected";
-        else if (!optionalClientSite.isPresent ())
-          errorMessage = "No client selected";
-        else
-        {
-          Site serverSite = optionalServerSite.get ();
-          Site clientSite = optionalClientSite.get ();
-          setSpyPane (createScreen (Function.SPY, null), serverSite, clientSite);
-        }
-
-        break;
-
-      case "Test":
-        if (!optionalClientSite.isPresent ())
-          errorMessage = "No client selected";
-        else
-        {
-          Site clientSite = optionalClientSite.get ();
-          setSpyPane (createScreen (Function.TEST, null), DEFAULT_MAINFRAME, clientSite);
-          mainframeStage = new MainframeStage (telnetState, MAINFRAME_EMULATOR_PORT);
-          mainframeStage.show ();
-          mainframeStage.startServer ();
-        }
-
-        break;
-    }
-
-    if (!errorMessage.isEmpty () && Dm3270Utility.showAlert (errorMessage))
-      optionStage.show ();
+    return new PluginsStage (prefs);
   }
 
-  private void setModel (Site serverSite)
+  // ---------------------------------------------------------------------------------//
+  OptionStage createOptionStage (MenuItem pluginsEditMenuItem)
+  // ---------------------------------------------------------------------------------//
+  {
+    return new OptionStage (prefs, pluginsEditMenuItem);
+  }
+
+  // Hook de pacote para testes evitarem Dm3270Utility.showAlert (showAndWait bloqueante).
+  // ---------------------------------------------------------------------------------//
+  boolean showAlert (String message)
+  // ---------------------------------------------------------------------------------//
+  {
+    return Dm3270Utility.showAlert (message);
+  }
+
+  // Comportamento legado preservado: modelo 5 configura 27x132 mas ainda loga aviso;
+  // modelos invalidos mantem o alternateScreenDimensions do lancamento anterior.
+  void setModel (Site serverSite)
   {
     int model = serverSite.getModel ();
     logger.debug ("model: {}", model);
-    switch (model)
+
+    Optional<TerminalModel> terminalModel = TerminalModel.forNumber (model);
+
+    if (terminalModel.isPresent ())
     {
-      case 2:
-        alternateScreenDimensions = new ScreenDimensions (24, 80);
-        telnetState.setDoDeviceType (2);
-        break;
-      case 3:
-        alternateScreenDimensions = new ScreenDimensions (32, 80);
-        telnetState.setDoDeviceType (3);
-        break;
-      case 4:
-        alternateScreenDimensions = new ScreenDimensions (43, 80);
-        telnetState.setDoDeviceType (4);
-        break;
-      case 5:
-        alternateScreenDimensions = new ScreenDimensions (27, 132);
-        telnetState.setDoDeviceType (5);
-      default:
-        logger.warn ("Invalid model number: {}", model);
+      TerminalModel found = terminalModel.get ();
+      alternateScreenDimensions = new ScreenDimensions (found.rows (), found.columns ());
+      telnetState.setDoDeviceType (model);
     }
+
+    if (terminalModel.isEmpty () || model == 5)
+      logger.warn ("Invalid model number: {}", model);
   }
 
-  //  private Optional<Site> findSite (String serverName)
-  //  {
-  //    Optional<Site> optionalServerSite =
-  //        optionStage.serverSitesListStage.getSelectedSite (serverName);
-  //    return optionalServerSite;
-  //  }
+  // Acessores de pacote expostos para os testes de setModel.
+  // ---------------------------------------------------------------------------------//
+  TelnetState telnetState ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return telnetState;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  ScreenDimensions alternateScreenDimensions ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return alternateScreenDimensions;
+  }
 
   private void setConsolePane (Screen screen, Site serverSite)
   {
@@ -230,7 +157,7 @@ public class Console extends Application
     primaryStage.setScene (scene);
     primaryStage.setTitle ("dm3270");
 
-    if (screen.getFunction () == Function.TERMINAL)
+    if (screen.getFunction () == TerminalFunction.TERMINAL)
     {
       consoleWindowSaver = new WindowSaver (prefs, primaryStage, "Terminal");
       if (!consoleWindowSaver.restoreWindow ())
@@ -312,36 +239,109 @@ public class Console extends Application
       pluginsStage.closeClassLoader ();
   }
 
+  // stop() pode rodar mesmo se start() nao concluiu a criacao de optionStage.
   private void savePreferences ()
   {
-    prefs.put ("Function",
-               (String) optionStage.functionsGroup.getSelectedToggle ().getUserData ());
+    if (optionStage != null)
+      optionStage.savePreferences ();
 
     if (screen != null)
     {
       prefs.put ("FontName", screen.getFontManager ().getFontName ());
       prefs.put ("FontSize", "" + screen.getFontManager ().getFontSize ());
     }
-
-    prefs.put ("Mode",
-               optionStage.toggleModeMenuItem.isSelected () ? "Release" : "Debug");
-
-    String filename = optionStage.fileComboBox.getValue ();
-    if (filename != null)
-      prefs.put ("ReplayFile", filename);
-
-    prefs.put ("SpyFolder", optionStage.spyFolder);
-    prefs.put ("ServerName",
-               optionStage.serverComboBox.getSelectionModel ().getSelectedItem ());
-    prefs.put ("ClientName",
-               optionStage.clientComboBox.getSelectionModel ().getSelectedItem ());
   }
 
-  private Screen createScreen (Function function, Site site)
+  private Screen createScreen (TerminalFunction function, Site site)
   {
+    DatasetStore datasetStore = site == null ? DatasetStore.NONE
+        : new QueuedDatasetStore (site.getName () + ".db");
+
     screen = new Screen (screenDimensions, alternateScreenDimensions, prefs, function,
-        pluginsStage, site, telnetState);
+        pluginsStage, site, telnetState, datasetStore);
     return screen;
+  }
+
+  // Classe interna para implementar LaunchTarget sem expor seus 12 metodos como publicos.
+  // ---------------------------------------------------------------------------------//
+  private final class Stages implements LaunchTarget
+  // ---------------------------------------------------------------------------------//
+  {
+    @Override
+    public void hideOptions ()
+    {
+      optionStage.hide ();
+    }
+
+    @Override
+    public void showOptions ()
+    {
+      optionStage.show ();
+    }
+
+    @Override
+    public LaunchRequest launchRequest ()
+    {
+      return optionStage.getLaunchRequest ();
+    }
+
+    @Override
+    public boolean alert (String message)
+    {
+      return showAlert (message);
+    }
+
+    @Override
+    public Optional<Site> findServerSite (String siteName)
+    {
+      return optionStage.findServerSite (siteName);
+    }
+
+    @Override
+    public void applyModel (Site serverSite)
+    {
+      setModel (serverSite);
+    }
+
+    @Override
+    public void useAlternateScreenDimensions (ScreenDimensions screenDimensions)
+    {
+      alternateScreenDimensions = screenDimensions;
+    }
+
+    @Override
+    public void showConsole (TerminalFunction function, Site serverSite)
+    {
+      setConsolePane (createScreen (function, serverSite), serverSite);
+    }
+
+    @Override
+    public void connectConsole ()
+    {
+      consolePane.connect ();
+    }
+
+    // Depende de showConsole() ter atribuido o campo screen via createScreen().
+    @Override
+    public void showReplay (Session session, Path path)
+    {
+      replayStage = new ReplayStage (session, path, prefs, screen);
+      replayStage.show ();
+    }
+
+    @Override
+    public void showSpy (TerminalFunction function, Site serverSite, Site clientSite)
+    {
+      setSpyPane (createScreen (function, null), serverSite, clientSite);
+    }
+
+    @Override
+    public void showMainframe (int port)
+    {
+      mainframeStage = new MainframeStage (telnetState, port);
+      mainframeStage.show ();
+      mainframeStage.startServer ();
+    }
   }
 
   public static void main (final String[] arguments)

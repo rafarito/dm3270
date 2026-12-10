@@ -3,19 +3,13 @@ package com.bytezone.dm3270.session;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
+import com.bytezone.dm3270.buffers.NamedBuffer;
 import com.bytezone.dm3270.buffers.ReplyBuffer;
 import com.bytezone.dm3270.commands.Command;
-import com.bytezone.dm3270.extended.AbstractExtendedCommand;
 import com.bytezone.dm3270.extended.TN3270ExtendedCommand;
-import com.bytezone.dm3270.streams.TelnetSocket.Source;
-import com.bytezone.dm3270.telnet.TelnetCommand;
-import com.bytezone.dm3270.telnet.TelnetSubcommand;
+import com.bytezone.dm3270.runtime.Source;
 
-import javafx.beans.property.IntegerProperty;
-import javafx.beans.property.SimpleIntegerProperty;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.beans.property.StringProperty;
-
+// commandName e timeText podem ser null (quando nao ha NamedBuffer ou timestamp).
 // -----------------------------------------------------------------------------------//
 public class SessionRecord
 // -----------------------------------------------------------------------------------//
@@ -31,11 +25,11 @@ public class SessionRecord
   private final SessionRecordType sessionRecordType;
   private final LocalDateTime dateTime;
 
-  private StringProperty sourceName;
-  private StringProperty commandType;
-  private StringProperty commandName;
-  private IntegerProperty bufferSize;
-  private StringProperty time;
+  private final String sourceName;
+  private final String commandType;
+  private final String commandName;
+  private final int bufferSize;
+  private final String timeText;
 
   public enum SessionRecordType
   {
@@ -54,38 +48,22 @@ public class SessionRecord
     this.genuine = genuine;
 
     if (genuine)
-      setSourceName (source == Source.CLIENT ? "Client" : "Server");
+      sourceName = source == Source.CLIENT ? "Client" : "Server";
     else
-      setSourceName ("MITM-" + (source == Source.CLIENT ? "C" : "S"));
+      sourceName = "MITM-" + (source == Source.CLIENT ? "C" : "S");
 
-    switch (sessionRecordType)
+    commandType = switch (sessionRecordType)
     {
-      case TELNET:
-        setCommandType ("Telnet");
-        break;
-      case TN3270:
-        setCommandType ("TN3270");
-        break;
-      case TN3270E:
-        setCommandType ("Extended");
-        break;
-    }
+      case TELNET -> "Telnet";
+      case TN3270 -> "TN3270";
+      case TN3270E -> "Extended";
+    };
 
-    // create Interface (Identifiable?) with getName()
-    if (message instanceof TelnetCommand)
-      setCommandName (((TelnetCommand) message).getName ());
-    else if (message instanceof TelnetSubcommand)
-      setCommandName (((TelnetSubcommand) message).getName ());
-    else if (message instanceof Command)
-      setCommandName (((Command) message).getName ());
-    else if (message instanceof TN3270ExtendedCommand)
-      setCommandName (((TN3270ExtendedCommand) message).getName ());
-    else if (message instanceof AbstractExtendedCommand)
-      setCommandName (((AbstractExtendedCommand) message).getName ());
+    // CommandHeader nao e NamedBuffer e fica com commandName null.
+    commandName = message instanceof NamedBuffer named ? named.getName () : null;
 
-    setBufferSize (message.size ());
-    if (dateTime != null)
-      setTime (timeFormatter.format (dateTime));
+    bufferSize = message.size ();
+    timeText = dateTime == null ? null : timeFormatter.format (dateTime);
   }
 
   // ---------------------------------------------------------------------------------//
@@ -176,138 +154,39 @@ public class SessionRecord
     return source;
   }
 
+  // Nome distinto de getTime() para evitar confusao com o getter legado de SessionRow.
   // ---------------------------------------------------------------------------------//
-  // Time
-  // ---------------------------------------------------------------------------------//
-
-  // ---------------------------------------------------------------------------------//
-  public void setTime (String value)
+  public String getTimeText ()
   // ---------------------------------------------------------------------------------//
   {
-    timeProperty ().set (value);
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public String getTime ()
-  // ---------------------------------------------------------------------------------//
-  {
-    return commandNameProperty ().get ();
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public StringProperty timeProperty ()
-  // ---------------------------------------------------------------------------------//
-  {
-    if (time == null)
-      time = new SimpleStringProperty ();
-    return time;
-  }
-
-  // ---------------------------------------------------------------------------------//
-  // SourceName
-  // ---------------------------------------------------------------------------------//
-
-  // ---------------------------------------------------------------------------------//
-  public void setSourceName (String value)
-  // ---------------------------------------------------------------------------------//
-  {
-    sourceNameProperty ().set (value);
+    return timeText;
   }
 
   // ---------------------------------------------------------------------------------//
   public String getSourceName ()
   // ---------------------------------------------------------------------------------//
   {
-    return sourceNameProperty ().get ();
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public StringProperty sourceNameProperty ()
-  // ---------------------------------------------------------------------------------//
-  {
-    if (sourceName == null)
-      sourceName = new SimpleStringProperty ();
     return sourceName;
-  }
-
-  // ---------------------------------------------------------------------------------//
-  // CommandType
-  // ---------------------------------------------------------------------------------//
-
-  // ---------------------------------------------------------------------------------//
-  public void setCommandType (String value)
-  // ---------------------------------------------------------------------------------//
-  {
-    commandTypeProperty ().set (value);
   }
 
   // ---------------------------------------------------------------------------------//
   public String getCommandType ()
   // ---------------------------------------------------------------------------------//
   {
-    return commandTypeProperty ().get ();
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public StringProperty commandTypeProperty ()
-  // ---------------------------------------------------------------------------------//
-  {
-    if (commandType == null)
-      commandType = new SimpleStringProperty ();
     return commandType;
-  }
-
-  // ---------------------------------------------------------------------------------//
-  // CommandName
-  // ---------------------------------------------------------------------------------//
-
-  // ---------------------------------------------------------------------------------//
-  public void setCommandName (String value)
-  // ---------------------------------------------------------------------------------//
-  {
-    commandNameProperty ().set (value);
   }
 
   // ---------------------------------------------------------------------------------//
   public String getCommandName ()
   // ---------------------------------------------------------------------------------//
   {
-    return commandNameProperty ().get ();
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public StringProperty commandNameProperty ()
-  // ---------------------------------------------------------------------------------//
-  {
-    if (commandName == null)
-      commandName = new SimpleStringProperty ();
     return commandName;
-  }
-
-  // ---------------------------------------------------------------------------------//
-  // BufferSize
-  // ---------------------------------------------------------------------------------//
-
-  // ---------------------------------------------------------------------------------//
-  public void setBufferSize (int value)
-  // ---------------------------------------------------------------------------------//
-  {
-    bufferSizeProperty ().set (value);
   }
 
   // ---------------------------------------------------------------------------------//
   public int getBufferSize ()
   // ---------------------------------------------------------------------------------//
   {
-    return bufferSizeProperty ().get ();
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public IntegerProperty bufferSizeProperty ()
-  // ---------------------------------------------------------------------------------//
-  {
-    if (bufferSize == null)
-      bufferSize = new SimpleIntegerProperty ();
     return bufferSize;
   }
 

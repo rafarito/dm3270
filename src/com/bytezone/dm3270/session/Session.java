@@ -4,7 +4,6 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.PrintWriter;
 import java.io.UnsupportedEncodingException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -13,26 +12,19 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.bytezone.dm3270.application.Console.Function;
+import com.bytezone.dm3270.runtime.TerminalFunction;
 import com.bytezone.dm3270.buffers.ReplyBuffer;
 import com.bytezone.dm3270.commands.AIDCommand;
 import com.bytezone.dm3270.commands.Command;
 import com.bytezone.dm3270.commands.ReadStructuredFieldCommand;
 import com.bytezone.dm3270.commands.WriteCommand;
-import com.bytezone.dm3270.display.ScreenDimensions;
+import com.bytezone.dm3270.screen.ScreenDimensions;
 import com.bytezone.dm3270.extended.TN3270ExtendedCommand;
 import com.bytezone.dm3270.orders.Order;
 import com.bytezone.dm3270.orders.TextOrder;
 import com.bytezone.dm3270.session.SessionRecord.SessionRecordType;
-import com.bytezone.dm3270.streams.TelnetListener;
-import com.bytezone.dm3270.streams.TelnetSocket.Source;
-import com.bytezone.dm3270.streams.TelnetState;
+import com.bytezone.dm3270.runtime.Source;
 import com.bytezone.dm3270.utilities.Dm3270Utility;
-
-import javafx.application.Platform;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.scene.control.Label;
 
 // -----------------------------------------------------------------------------------//
 public class Session implements Iterable<SessionRecord>
@@ -40,79 +32,23 @@ public class Session implements Iterable<SessionRecord>
 {
   private static final Logger logger = LoggerFactory.getLogger (Session.class);
 
-  private final ObservableList<SessionRecord> sessionRecords =
-      FXCollections.observableArrayList ();
-  private final Function function;
-  private final TelnetState telnetState;
+  private final List<SessionRecord> sessionRecords = new ArrayList<> ();
+  private final List<SessionRecordListener> recordListeners = new ArrayList<> ();
+  private final List<SessionHeaderListener> headerListeners = new ArrayList<> ();
+  private final TerminalFunction function;
 
   private String clientName = null;
   private String serverName = null;
   private final List<String> labels = new ArrayList<> ();
   private boolean safeFlag;
-  private final Label headerLabel = new Label ();
   private ScreenDimensions screenDimensions;
 
-  // called by SpyPane constructor
+  // called by SpyPane, and by streams.SessionLoader
   // ---------------------------------------------------------------------------------//
-  public Session (TelnetState telnetState)
-  // ---------------------------------------------------------------------------------//
-  {
-    this.function = Function.SPY;
-    this.telnetState = telnetState;
-  }
-
-  // called by MainframeStage constructor
-  // ---------------------------------------------------------------------------------//
-  public Session (TelnetState telnetState, List<String> lines) throws Exception
+  public Session (TerminalFunction function)
   // ---------------------------------------------------------------------------------//
   {
-    function = Function.TEST;
-    this.telnetState = telnetState;
-
-    SessionReader server = new SessionReader (Source.SERVER, lines);
-    SessionReader client = new SessionReader (Source.CLIENT, lines);
-
-    init (client, server);
-  }
-
-  // called by Console.startSelectedFunction()
-  // ---------------------------------------------------------------------------------//
-  public Session (TelnetState telnetState, Path path) throws Exception
-  // ---------------------------------------------------------------------------------//
-  {
-    function = Function.REPLAY;
-    this.telnetState = telnetState;
-
-    SessionReader server = new SessionReader (Source.SERVER, path);
-    SessionReader client = new SessionReader (Source.CLIENT, path);
-
-    init (client, server);
-  }
-
-  // ---------------------------------------------------------------------------------//
-  private void init (SessionReader client, SessionReader server) throws Exception
-  // ---------------------------------------------------------------------------------//
-  {
-    TelnetListener clientTelnetListener =
-        new TelnetListener (Source.CLIENT, this, function, null, telnetState);
-    TelnetListener serverTelnetListener =
-        new TelnetListener (Source.SERVER, this, function, null, telnetState);
-
-    while (client.nextLineNo () != server.nextLineNo ())
-      if (client.nextLineNo () < server.nextLineNo ())
-        while (client.nextLineNo () < server.nextLineNo ())
-          clientTelnetListener.listen (Source.CLIENT, client.nextBuffer (),
-              client.getDateTime (), client.isGenuine ());
-      else
-        while (client.nextLineNo () > server.nextLineNo ())
-        {
-          byte[] buffer = server.nextBuffer ();
-          serverTelnetListener.listen (Source.SERVER, buffer, server.getDateTime (),
-              server.isGenuine ());
-          if (buffer[buffer.length - 2] == (byte) 0xFF
-              && buffer[buffer.length - 1] == (byte) 0xEF)
-            labels.add (server.getLabel ());
-        }
+    this.function = function;
   }
 
   // ---------------------------------------------------------------------------------//
@@ -151,10 +87,22 @@ public class Session implements Iterable<SessionRecord>
   }
 
   // ---------------------------------------------------------------------------------//
-  public Label getHeaderLabel ()
+  public String getHeaderText ()
   // ---------------------------------------------------------------------------------//
   {
-    return headerLabel;
+    return String.format ("%s : %s", getServerName (), getClientName ());
+  }
+
+  // Notifica imediatamente se algum lado ja foi identificado (necessario no modo Replay,
+  // evitando iniciar o cabecalho do modo Spy com "Unknown : Unknown").
+  // ---------------------------------------------------------------------------------//
+  public synchronized void addHeaderListener (SessionHeaderListener listener)
+  // ---------------------------------------------------------------------------------//
+  {
+    headerListeners.add (listener);
+
+    if (clientName != null || serverName != null)
+      listener.headerChanged ();
   }
 
   // called from MainframeStage.prepareButtons()
@@ -168,8 +116,12 @@ public class Session implements Iterable<SessionRecord>
 
     sessionRecords.add (sessionRecord);       // should this be concurrent?
 
+    // Notifica ouvintes antes da identificacao de cliente/servidor abaixo.
+    for (SessionRecordListener listener : recordListeners)
+      listener.recordAdded (sessionRecord);
+
     // this code checks to see whether it can identify the client and/or server
-    if (function != Function.TERMINAL && sessionRecord.isCommand ())
+    if (function != TerminalFunction.TERMINAL && sessionRecord.isCommand ())
     {
       switch (sessionRecord.getSource ())
       {
@@ -208,7 +160,7 @@ public class Session implements Iterable<SessionRecord>
     if (optionalName.isPresent ())
     {
       clientName = optionalName.get ();
-      setHeaderText ();
+      notifyHeaderChanged ();
     }
   }
 
@@ -246,22 +198,27 @@ public class Session implements Iterable<SessionRecord>
       }
 
     if (serverName != null)
-      setHeaderText ();
+      notifyHeaderChanged ();
   }
 
   // ---------------------------------------------------------------------------------//
-  private void setHeaderText ()
+  private void notifyHeaderChanged ()
   // ---------------------------------------------------------------------------------//
   {
-    Platform.runLater ( () -> headerLabel
-        .setText (String.format ("%s : %s", getServerName (), getClientName ())));
+    for (SessionHeaderListener listener : headerListeners)
+      listener.headerChanged ();
   }
 
+  // Entrega o historico e registra sob o lock de add(), evitando perda de registros
+  // entre leitura e inscricao no modo Spy (e cobrindo sessoes ja carregadas no Replay).
   // ---------------------------------------------------------------------------------//
-  public ObservableList<SessionRecord> getDataRecords ()
+  public synchronized void addRecordListener (SessionRecordListener listener)
   // ---------------------------------------------------------------------------------//
   {
-    return sessionRecords;
+    for (SessionRecord sessionRecord : sessionRecords)
+      listener.recordAdded (sessionRecord);
+
+    recordListeners.add (listener);
   }
 
   // ---------------------------------------------------------------------------------//

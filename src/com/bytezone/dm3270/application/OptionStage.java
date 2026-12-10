@@ -7,12 +7,15 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.prefs.Preferences;
 import java.util.stream.Collectors;
 
-import com.bytezone.dm3270.plugins.PluginsStage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.bytezone.dm3270.runtime.TerminalFunction;
+import com.bytezone.dm3270.utilities.Site;
 
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -41,7 +44,9 @@ import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 
-public class OptionStage extends Stage
+// -----------------------------------------------------------------------------------//
+class OptionStage extends Stage
+// -----------------------------------------------------------------------------------//
 {
   private static final Logger logger = LoggerFactory.getLogger (OptionStage.class);
   private static final int COMBO_BOX_WIDTH = 150;
@@ -52,24 +57,24 @@ public class OptionStage extends Stage
 
   private final boolean release;
 
-  ComboBox<String> fileComboBox;
-  ComboBox<String> serverComboBox;
-  ComboBox<String> clientComboBox;
+  private ComboBox<String> fileComboBox;
+  private ComboBox<String> serverComboBox;
+  private ComboBox<String> clientComboBox;
 
   private Button editServersButton;
   private Button editClientsButton;
   private Button editLocationButton;
 
-  final SiteListStage serverSitesListStage;
-  final SiteListStage clientSitesListStage;
+  private final SiteListStage serverSitesListStage;
+  private final SiteListStage clientSitesListStage;
 
-  final Button okButton = new Button ("Connect");
-  final Button cancelButton = new Button ("Cancel");
+  private final Button okButton = new Button ("Connect");
+  private final Button cancelButton = new Button ("Cancel");
 
   private final Preferences prefs;
-  String spyFolder;
+  private String spyFolder;
 
-  final ToggleGroup functionsGroup = new ToggleGroup ();
+  private final ToggleGroup functionsGroup = new ToggleGroup ();
   private final String[] optionList = { "Spy", "Replay", "Terminal", "Test" };
 
   private final BorderPane innerPane = new BorderPane ();
@@ -79,7 +84,7 @@ public class OptionStage extends Stage
   private final VBox clientSpyBox = new VBox (10);
   private HBox buttonsBox = new HBox (10);
 
-  CheckMenuItem toggleModeMenuItem;
+  private CheckMenuItem toggleModeMenuItem;
   private final MenuBar menuBar = new MenuBar ();
 
   private enum Mode
@@ -87,7 +92,8 @@ public class OptionStage extends Stage
     DEBUG, RELEASE
   }
 
-  public OptionStage (Preferences prefs, PluginsStage pluginsStage)
+  // Recebe apenas o MenuItem para evitar instanciar PluginsStage e varrer plugins/ em testes.
+  OptionStage (Preferences prefs, MenuItem pluginsEditMenuItem)
   {
     this.prefs = prefs;
 
@@ -154,7 +160,7 @@ public class OptionStage extends Stage
     outerPane.setTop (menuBar);
 
     toggleModeMenuItem = new CheckMenuItem ("Release mode");
-    menuCommands.getItems ().addAll (toggleModeMenuItem, pluginsStage.getEditMenuItem ());
+    menuCommands.getItems ().addAll (toggleModeMenuItem, pluginsEditMenuItem);
 
     toggleModeMenuItem.setSelected (runMode.equals ("Release"));
     toggleModeMenuItem.setOnAction (e -> switchMode (e));
@@ -178,6 +184,62 @@ public class OptionStage extends Stage
     okButton.requestFocus ();
   }
 
+  // ---------------------------------------------------------------------------------//
+  LaunchRequest getLaunchRequest ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return new LaunchRequest (selectedFunction (), serverSitesListStage.getSelectedSite (),
+        clientSitesListStage.getSelectedSite (), spyFolder, fileComboBox.getValue ());
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void setOnConnect (Runnable action)
+  // ---------------------------------------------------------------------------------//
+  {
+    okButton.setOnAction (e -> action.run ());
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void savePreferences ()
+  // ---------------------------------------------------------------------------------//
+  {
+    prefs.put ("Function",
+               (String) functionsGroup.getSelectedToggle ().getUserData ());
+    prefs.put ("Mode", toggleModeMenuItem.isSelected () ? "Release" : "Debug");
+
+    String filename = fileComboBox.getValue ();
+    if (filename != null)
+      prefs.put ("ReplayFile", filename);
+
+    prefs.put ("SpyFolder", spyFolder);
+    prefs.put ("ServerName", serverComboBox.getSelectionModel ().getSelectedItem ());
+    prefs.put ("ClientName", clientComboBox.getSelectionModel ().getSelectedItem ());
+  }
+
+  // ---------------------------------------------------------------------------------//
+  Optional<Site> findServerSite (String siteName)
+  // ---------------------------------------------------------------------------------//
+  {
+    return serverSitesListStage.getSelectedSite (siteName);
+  }
+
+  // ---------------------------------------------------------------------------------//
+  private TerminalFunction selectedFunction ()
+  // ---------------------------------------------------------------------------------//
+  {
+    String option = (String) functionsGroup.getSelectedToggle ().getUserData ();
+
+    return switch (option)
+    {
+      case "Spy" -> TerminalFunction.SPY;
+      case "Replay" -> TerminalFunction.REPLAY;
+      case "Terminal" -> TerminalFunction.TERMINAL;
+      case "Test" -> TerminalFunction.TEST;
+      default -> throw new IllegalStateException ("opcao desconhecida: " + option);
+    };
+  }
+
+  // ---------------------------------------------------------------------------------//
   private void switchMode (ActionEvent e)
   {
     CheckMenuItem menuItem = (CheckMenuItem) e.getSource ();
@@ -336,6 +398,7 @@ public class OptionStage extends Stage
 
     cancelButton.setCancelButton (true);
     cancelButton.setPrefWidth (80);
+    cancelButton.setOnAction (e -> hide ());
 
     hbox.getChildren ().addAll (cancelButton, okButton);
     hbox.setPadding (new Insets (10, 10, 10, 10));

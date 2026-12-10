@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'refactor/**'
   pull_request:
   workflow_dispatch:
 
@@ -22,8 +23,12 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      # Testes que inicializam o toolkit JavaFX exigem um display virtual (xvfb) no runner.
+      - name: Instalar o xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Rodar os testes
-        run: mvn --batch-mode test
+        run: xvfb-run --auto-servernum mvn --batch-mode test
 
       - name: Publicar os relatorios de teste e cobertura
         if: always()
@@ -52,8 +57,11 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      - name: Instalar o xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Rodar o mutation testing
-        run: mvn --batch-mode test-compile pitest:mutationCoverage
+        run: xvfb-run --auto-servernum mvn --batch-mode test-compile pitest:mutationCoverage
 
       - name: Publicar o relatorio de mutacao
         if: always()

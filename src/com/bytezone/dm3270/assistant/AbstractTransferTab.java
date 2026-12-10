@@ -1,21 +1,21 @@
 package com.bytezone.dm3270.assistant;
 
-import com.bytezone.dm3270.application.KeyboardStatusChangedEvent;
-import com.bytezone.dm3270.application.KeyboardStatusListener;
-import com.bytezone.dm3270.display.Screen;
-import com.bytezone.dm3270.display.ScreenChangeListener;
-import com.bytezone.dm3270.display.ScreenWatcher;
+import com.bytezone.dm3270.screen.KeyboardStatusChangedEvent;
+import com.bytezone.dm3270.screen.KeyboardStatusListener;
+import com.bytezone.dm3270.screen.KeyboardState;
+import com.bytezone.dm3270.watch.ScreenChangeListener;
+import com.bytezone.dm3270.watch.ScreenWatcher;
 
 import javafx.scene.control.Tab;
 
 public abstract class AbstractTransferTab extends Tab
     implements ScreenChangeListener, KeyboardStatusListener
 {
-  protected final Screen screen;
+  protected final KeyboardState screen;
   protected ScreenWatcher screenWatcher;
   protected TSOCommand tsoCommand;
 
-  public AbstractTransferTab (String name, Screen screen, TSOCommand tsoCommand)
+  public AbstractTransferTab (String name, KeyboardState screen, TSOCommand tsoCommand)
   {
     super (name);
 
@@ -27,17 +27,15 @@ public abstract class AbstractTransferTab extends Tab
 
   protected void eraseCommand ()
   {
-    tsoCommand.txtCommand.setText ("");
-    tsoCommand.btnExecute.setDisable (true);
+    tsoCommand.clearCommand ();
   }
 
   abstract protected void setText ();
 
   protected void setButton ()
   {
-    tsoCommand.btnExecute.setDisable (screen.isKeyboardLocked () || screenWatcher == null
-        || screenWatcher.getTSOCommandField () == null
-        || tsoCommand.txtCommand.getText ().isEmpty ());
+    tsoCommand.updateExecute (!screen.isKeyboardLocked () && screenWatcher != null
+        && screenWatcher.getTSOCommandField () != null);
   }
 
   @Override

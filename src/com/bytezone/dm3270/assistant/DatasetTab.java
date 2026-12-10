@@ -6,8 +6,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.bytezone.dm3270.display.Screen;
-import com.bytezone.dm3270.display.ScreenWatcher;
+import com.bytezone.dm3270.datasets.DatasetSummary;
+import com.bytezone.dm3270.screen.KeyboardState;
+import com.bytezone.dm3270.watch.ScreenWatcher;
 
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.scene.control.TreeItem;
@@ -23,7 +24,9 @@ public class DatasetTab extends AbstractTransferTab
   private final DatasetTable datasetTable = new DatasetTable ();
   private final DatasetTreeTable datasetTreeTable = new DatasetTreeTable ();
 
-  public DatasetTab (Screen screen, TSOCommand tsoCommand)
+  private final TableDatasets tableDatasets = new TableDatasets ();
+
+  public DatasetTab (KeyboardState screen, TSOCommand tsoCommand)
   {
     super ("Datasets", screen, tsoCommand);
 
@@ -64,20 +67,22 @@ public class DatasetTab extends AbstractTransferTab
   @Override
   public void screenChanged (ScreenWatcher screenDetails)
   {
-    List<TableDataset> datasets = screenDetails.getDatasets ();
+    List<DatasetSummary> datasets = screenDetails.getDatasets ();
     if (datasets != null)
-      for (TableDataset dataset : datasets)
+      for (DatasetSummary summary : datasets)
       {
+        TableDataset dataset = tableDatasets.rowFor (summary);
         if (useTable)
           datasetTable.addDataset (dataset);
         else
           datasetTreeTable.addDataset (dataset);
       }
 
-    List<TableDataset> members = screenDetails.getMembers ();
+    List<DatasetSummary> members = screenDetails.getMembers ();
     if (members != null)
-      for (TableDataset dataset : members)
+      for (DatasetSummary summary : members)
       {
+        TableDataset dataset = tableDatasets.rowFor (summary);
         if (useTable)
           datasetTable.addMember (dataset);
         else
@@ -107,8 +112,7 @@ public class DatasetTab extends AbstractTransferTab
     {
       if (datasetName.length () == prefix.length ())
       {
-        tsoCommand.txtCommand.setText ("");
-        tsoCommand.btnExecute.setDisable (true);
+        eraseCommand ();
         return;
       }
       datasetName = datasetName.substring (prefix.length () + 1);
@@ -121,7 +125,7 @@ public class DatasetTab extends AbstractTransferTab
 
     String command =
         String.format ("%sIND$FILE GET %s%s", tsoPrefix, datasetName, options);
-    tsoCommand.txtCommand.setText (command);
+    tsoCommand.setCommand (command);
     setButton ();
   }
 

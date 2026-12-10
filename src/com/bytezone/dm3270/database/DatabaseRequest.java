@@ -26,11 +26,12 @@ public class DatabaseRequest
     SUCCESS, FAILURE
   }
 
+  // Campos de resultado sao escritos e lidos na thread do worker (sem sincronizacao).
   public final Command command;
   public final Initiator initiator;
-  public Result result;
-  public String databaseName;
-  public boolean databaseUpdated;
+  private Result result;
+  private String databaseName;
+  private boolean databaseUpdated;
 
   // ---------------------------------------------------------------------------------//
   public DatabaseRequest (Initiator initiator, Command command)
@@ -38,6 +39,48 @@ public class DatabaseRequest
   {
     this.initiator = initiator;
     this.command = command;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public Result getResult ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void setResult (Result result)
+  // ---------------------------------------------------------------------------------//
+  {
+    this.result = result;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public String getDatabaseName ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return databaseName;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void setDatabaseName (String databaseName)
+  // ---------------------------------------------------------------------------------//
+  {
+    this.databaseName = databaseName;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public boolean isDatabaseUpdated ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return databaseUpdated;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void markDatabaseUpdated ()
+  // ---------------------------------------------------------------------------------//
+  {
+    this.databaseUpdated = true;
   }
 
   // ---------------------------------------------------------------------------------//

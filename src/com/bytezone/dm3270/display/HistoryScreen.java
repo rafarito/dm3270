@@ -5,6 +5,11 @@ import java.util.List;
 import com.bytezone.dm3270.attributes.ColorAttribute;
 import com.bytezone.dm3270.commands.AIDCommand;
 import com.bytezone.dm3270.orders.Order;
+import com.bytezone.dm3270.screen.ContextManager;
+import com.bytezone.dm3270.screen.DisplayScreen;
+import com.bytezone.dm3270.screen.Pen;
+import com.bytezone.dm3270.screen.ScreenDimensions;
+import com.bytezone.dm3270.screen.ScreenPosition;
 
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -62,7 +67,8 @@ public class HistoryScreen extends Canvas implements DisplayScreen
     gc.setFont (fontDetails.font);
 
     screenPositions = new ScreenPosition[screenDimensions.size];
-    pen = Pen.getInstance (screenPositions, gc, contextManager, screenDimensions);
+    pen = Pen.getInstance (screenPositions, new FxScreenCanvas (gc), contextManager,
+        screenDimensions);
 
     clearScreen ();
     for (Order order : command)
@@ -100,11 +106,12 @@ public class HistoryScreen extends Canvas implements DisplayScreen
   @Override
   public void clearScreen ()
   {
-    gc.setFill (ColorAttribute.colors[8]);                // black
+    gc.setFill (FxPalette.toFx (ColorAttribute.colors[8]));                // black
     gc.fillRect (0, 0, getWidth (), getHeight ());
     pen.clearScreen ();
   }
 
+  // Intencionalmente vazio: tela de historico nao tem cursor (exigido por DisplayScreen).
   @Override
   public void insertCursor (int position)
   {

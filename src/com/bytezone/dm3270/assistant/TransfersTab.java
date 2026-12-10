@@ -1,6 +1,6 @@
 package com.bytezone.dm3270.assistant;
 
-import com.bytezone.dm3270.display.Screen;
+import com.bytezone.dm3270.screen.KeyboardState;
 
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
@@ -53,7 +53,7 @@ public class TransfersTab extends AbstractTransferTab
 
   private final Font defaultFont = Font.font ("Monospaced", 12);
 
-  public TransfersTab (Screen screen, TSOCommand tsoCommand)
+  public TransfersTab (KeyboardState screen, TSOCommand tsoCommand)
   {
     super ("Transfers", screen, tsoCommand);
 
@@ -204,8 +204,7 @@ public class TransfersTab extends AbstractTransferTab
     RadioButton selectedDispositionButton =
         (RadioButton) grpDisposition.getSelectedToggle ();
 
-    tsoCommand.txtCommand
-        .setText (((TextField) selectedFileButton.getUserData ()).getText ());
+    tsoCommand.setCommand (((TextField) selectedFileButton.getUserData ()).getText ());
     setButton ();
   }
 

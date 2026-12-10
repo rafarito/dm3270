@@ -1,18 +1,18 @@
 package com.bytezone.dm3270.filetransfer;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.bytezone.dm3270.application.ConsolePane;
+import com.bytezone.dm3270.screen.AidSender;
 import com.bytezone.dm3270.commands.AIDCommand;
-import com.bytezone.dm3270.display.Field;
-import com.bytezone.dm3270.display.ScreenChangeListener;
-import com.bytezone.dm3270.display.ScreenWatcher;
+import com.bytezone.dm3270.screen.Field;
+import com.bytezone.dm3270.watch.ScreenChangeListener;
+import com.bytezone.dm3270.watch.ScreenWatcher;
 import com.bytezone.dm3270.filetransfer.Transfer.TransferType;
 import com.bytezone.dm3270.utilities.Dm3270Utility;
 import com.bytezone.dm3270.utilities.FileSaver;
@@ -33,7 +33,7 @@ public class TransferMenu implements ScreenChangeListener
 
   private ScreenWatcher screenWatcher;
   private final TransferManager transferManager;
-  private ConsolePane consolePane;
+  private AidSender consolePane;
 
   private final MenuItem menuItemUpload;
   private final MenuItem menuItemDownload;
@@ -58,7 +58,7 @@ public class TransferMenu implements ScreenChangeListener
   }
 
   // called from Screen.setConsolePane()
-  public void setConsolePane (ConsolePane consolePane)
+  public void setConsolePane (AidSender consolePane)
   {
     this.consolePane = consolePane;
   }
@@ -88,15 +88,15 @@ public class TransferMenu implements ScreenChangeListener
     Path homePath = FileSaver.getHomePath (server);
     if (Files.notExists (homePath))
     {
-      Dm3270Utility.showAlert ("Path does not exist: " + homePath);
-      return;
-    }
-
-    List<String> recentDatasets = screenWatcher.getRecentDatasets ();
-    if (recentDatasets.size () == 0)
-    {
-      Dm3270Utility.showAlert ("No datasets to download");
-      return;
+      try
+      {
+        Files.createDirectories (homePath);
+      }
+      catch (IOException e)
+      {
+        Dm3270Utility.showAlert ("Path does not exist: " + homePath);
+        return;
+      }
     }
 
     Field tsoCommandField = screenWatcher.getTSOCommandField ();

@@ -468,6 +468,22 @@ class StructuredFieldTest
   }
 
   // ---------------------------------------------------------------------------------//
+  @Nested
+  @DisplayName ("QueryReplySF")
+  class QueryReply
+  // ---------------------------------------------------------------------------------//
+  {
+    @Test
+    @DisplayName ("process nao faz nada e nao usa a tela")
+    void processDoesNothing ()
+    {
+      byte[] buffer = field (0x81, 0x86, 0x00, 0x00);          // Color, sem pares
+
+      new QueryReplySF (buffer, 0, buffer.length).process (null);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------//
   private static int count (String text, String needle)
   // ---------------------------------------------------------------------------------//
   {

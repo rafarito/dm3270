@@ -6,50 +6,28 @@ import java.util.List;
 import com.bytezone.reporter.record.Record;
 import com.bytezone.reporter.record.RecordMaker;
 import com.bytezone.reporter.reports.Page;
+import com.bytezone.reporter.reports.ReportContext;
 import com.bytezone.reporter.reports.ReportMaker;
 import com.bytezone.reporter.text.TextMaker;
-
-import javafx.scene.Node;
-import javafx.scene.control.Pagination;
-import javafx.scene.control.TextArea;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 // -----------------------------------------------------------------------------------//
-public class ReportScore implements Comparable<ReportScore>
+public class ReportScore implements Comparable<ReportScore>, ReportContext
 // -----------------------------------------------------------------------------------//
 {
   private static final Logger logger = LoggerFactory.getLogger (ReportScore.class);
 
-  private static Font font;
-
-  public final RecordMaker recordMaker;
-  public final TextMaker textMaker;
-  public final ReportMaker reportMaker;
+  private final RecordMaker recordMaker;
+  private final TextMaker textMaker;
+  private final ReportMaker reportMaker;
 
   private final double score;
   private final int sampleSize;
   private final double weight;
 
   private final List<Page> pages = new ArrayList<> ();
-  private Pagination pagination;
-  private final TextArea textArea = new TextArea ();
-
-  // ---------------------------------------------------------------------------------//
-  static
-  // ---------------------------------------------------------------------------------//
-  {
-    String[] fontNames = { "Ubuntu Mono", "Menlo", "Courier New", "Monospaced", };
-    for (String fontName : fontNames)
-    {
-      font = Font.font (fontName, FontWeight.NORMAL, 14);
-      if (font.getName ().startsWith (fontName))
-        break;
-    }
-  }
 
   // ---------------------------------------------------------------------------------//
   ReportScore (RecordMaker recordMaker, TextMaker textMaker, ReportMaker reportMaker,
@@ -63,10 +41,29 @@ public class ReportScore implements Comparable<ReportScore>
     this.score = score;
     this.sampleSize = sampleSize;
     this.weight = recordMaker.weight () * reportMaker.weight ();
+  }
 
-    textArea.setFont (font);
-    textArea.setEditable (false);
-    textArea.setMinHeight (50);
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public RecordMaker getRecordMaker ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return recordMaker;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public TextMaker getTextMaker ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return textMaker;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public ReportMaker getReportMaker ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return reportMaker;
   }
 
   // ---------------------------------------------------------------------------------//
@@ -86,6 +83,7 @@ public class ReportScore implements Comparable<ReportScore>
   }
 
   // ---------------------------------------------------------------------------------//
+  @Override
   public List<Page> getPages ()
   // ---------------------------------------------------------------------------------//
   {
@@ -93,29 +91,20 @@ public class ReportScore implements Comparable<ReportScore>
   }
 
   // ---------------------------------------------------------------------------------//
-  public Pagination getPagination ()
+  public void createPages ()
   // ---------------------------------------------------------------------------------//
   {
-    if (pagination == null)
-    {
-      reportMaker.createPages (this);
-
-      pagination = new Pagination ();
-      pagination.setPageCount (pages.size ());
-      pagination.setPageFactory (this::getFormattedPage);
-    }
-    return pagination;
+    reportMaker.createPages (this);
   }
 
   // ---------------------------------------------------------------------------------//
-  public Node getFormattedPage (int pageNumber)
+  public String getFormattedText (int pageNumber)
   // ---------------------------------------------------------------------------------//
   {
     if (pageNumber < 0 || pageNumber >= pages.size ())
     {
       logger.warn ("impossible pageNumber requested: {}", pageNumber);
-      textArea.clear ();
-      return textArea;
+      return "";
     }
 
     List<Record> records = recordMaker.getRecords ();
@@ -161,8 +150,7 @@ public class ReportScore implements Comparable<ReportScore>
     while (text.length () > 0 && text.charAt (text.length () - 1) == '\n')
       text.deleteCharAt (text.length () - 1);
 
-    textArea.setText (text.toString ());
-    return textArea;
+    return text.toString ();
   }
 
   // ---------------------------------------------------------------------------------//
@@ -191,6 +179,7 @@ public class ReportScore implements Comparable<ReportScore>
   }
 
   // ---------------------------------------------------------------------------------//
+  @Override
   public Page addPage (int firstRecord, int lastRecord)
   // ---------------------------------------------------------------------------------//
   {
@@ -221,7 +210,7 @@ public class ReportScore implements Comparable<ReportScore>
   public String toString ()
   // ---------------------------------------------------------------------------------//
   {
-    return String.format ("%-10s %-10s %-10s %6.2f %3d  %4.2f  %s", recordMaker,
-        textMaker, reportMaker, score, sampleSize, weight, pagination);
+    return String.format ("%-10s %-10s %-10s %6.2f %3d  %4.2f", recordMaker, textMaker,
+        reportMaker, score, sampleSize, weight);
   }
 }

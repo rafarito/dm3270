@@ -1,6 +1,5 @@
 package com.bytezone.dm3270.display;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -8,22 +7,23 @@ import java.util.Set;
 import com.bytezone.dm3270.attributes.Attribute;
 import com.bytezone.dm3270.attributes.Attribute.AttributeType;
 import com.bytezone.dm3270.attributes.StartFieldAttribute;
+import com.bytezone.dm3270.filetransfer.TransferManager;
+import com.bytezone.dm3270.watch.ScreenChangeListener;
+import com.bytezone.dm3270.watch.ScreenWatcher;
+import com.bytezone.dm3270.watch.TSOCommandListener;
 import com.bytezone.dm3270.commands.AIDCommand;
 import com.bytezone.dm3270.orders.BufferAddress;
 import com.bytezone.dm3270.orders.Order;
+import com.bytezone.dm3270.screen.Field;
+import com.bytezone.dm3270.screen.Pen;
+import com.bytezone.dm3270.screen.ScreenPosition;
 import com.bytezone.dm3270.structuredfields.SetReplyModeSF;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 // -----------------------------------------------------------------------------------//
 class ScreenPacker implements ScreenChangeListener
 // -----------------------------------------------------------------------------------//
 {
-  private static final Logger logger = LoggerFactory.getLogger (ScreenPacker.class);
-
   private final byte[] buffer = new byte[8192];
-  private final List<String> tsoCommands = new ArrayList<> ();
 
   private ScreenWatcher screenWatcher;
   private Pen pen;
@@ -73,9 +73,11 @@ class ScreenPacker implements ScreenChangeListener
       if (field.isModified ())
       {
         ptr = packField (field, buffer, ptr);
-        if (field == tsoCommandField)
+        String fieldText = field.getText ().trim ();
+        if (field == tsoCommandField
+            || TransferManager.isIndfileCommand (fieldText.toUpperCase ()))
         {
-          addTSOCommand (field.getText ().trim ());
+          addTSOCommand (fieldText);
           tsoFieldSent = true;
         }
       }
@@ -191,7 +193,7 @@ class ScreenPacker implements ScreenChangeListener
     return ptr;
   }
 
-  // called from the constructor above, and also from Screen in replay mode
+  // called from readModifiedFields() above, and from Screen.addTSOCommand()
   // ---------------------------------------------------------------------------------//
   void addTSOCommand (String command)
   // ---------------------------------------------------------------------------------//
@@ -200,26 +202,7 @@ class ScreenPacker implements ScreenChangeListener
     if (minCommand.isEmpty ())
       return;
 
-    tsoCommands.add (minCommand);
     notifyTSOCommandListeners (minCommand);
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public String getPreviousTSOCommand ()
-  // ---------------------------------------------------------------------------------//
-  {
-    if (tsoCommands.size () > 0)
-      return tsoCommands.get (tsoCommands.size () - 1);
-    return "bollocks";
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public void listTSOCommands ()
-  // ---------------------------------------------------------------------------------//
-  {
-    logger.debug ("User commands:");
-    for (String command : tsoCommands)
-      logger.debug ("[{}]", command);
   }
 
   // ---------------------------------------------------------------------------------//

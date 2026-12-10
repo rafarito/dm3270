@@ -156,6 +156,50 @@ public class PluginData
   }
 
   // ---------------------------------------------------------------------------------//
+  public int countModifiableFields ()
+  // ---------------------------------------------------------------------------------//
+  {
+    int count = 0;
+    for (PluginField field : screenFields)
+      if (!field.isProtected)
+        ++count;
+    return count;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public List<PluginField> getProtectedFields ()
+  // ---------------------------------------------------------------------------------//
+  {
+    List<PluginField> fields = new ArrayList<> ();
+    for (PluginField field : screenFields)
+      if (field.isProtected)
+        fields.add (field);
+    return fields;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public List<PluginField> getAlphanumericFields ()
+  // ---------------------------------------------------------------------------------//
+  {
+    List<PluginField> fields = new ArrayList<> ();
+    for (PluginField field : screenFields)
+      if (field.isAlpha)
+        fields.add (field);
+    return fields;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public List<PluginField> getNumericFields ()
+  // ---------------------------------------------------------------------------------//
+  {
+    List<PluginField> fields = new ArrayList<> ();
+    for (PluginField field : screenFields)
+      if (!field.isAlpha)
+        fields.add (field);
+    return fields;
+  }
+
+  // ---------------------------------------------------------------------------------//
   public boolean cursorMoved ()
   // ---------------------------------------------------------------------------------//
   {

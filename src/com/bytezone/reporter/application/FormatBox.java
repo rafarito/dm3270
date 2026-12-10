@@ -1,7 +1,9 @@
 package com.bytezone.reporter.application;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.bytezone.reporter.file.ReportData;
 import com.bytezone.reporter.file.ReportScore;
@@ -48,6 +50,10 @@ class FormatBox
   private final PaginationChangeListener changeListener;
 
   private ReportData currentReportData;
+
+  // Cache por identidade de ReportScore (sem equals) para preservar a pagina atual da
+  // Pagination ao alternar formatos de ida e volta.
+  private final Map<ReportScore, ReportScoreView> views = new IdentityHashMap<> ();
 
   // ---------------------------------------------------------------------------------//
   public FormatBox (PaginationChangeListener changeListener)
@@ -102,9 +108,9 @@ class FormatBox
     // Enable the buttons that have perfect scores
     for (ReportScore reportScore : currentReportData.getPerfectScores ())
     {
-      enableButton (recordMakerButtons, reportScore.recordMaker);
-      enableButton (textMakerButtons, reportScore.textMaker);
-      enableButton (reportMakerButtons, reportScore.reportMaker);
+      enableButton (recordMakerButtons, reportScore.getRecordMaker ());
+      enableButton (textMakerButtons, reportScore.getTextMaker ());
+      enableButton (reportMakerButtons, reportScore.getReportMaker ());
     }
 
     selectButtons (currentReportData.getSelectedReportScore ());
@@ -138,9 +144,16 @@ class FormatBox
         currentReportData.setReportScore (recordMaker, textMaker, reportMaker);
 
     if (reportScore != null)
-      changeListener.paginationChanged (reportScore.getPagination ());
+      changeListener.paginationChanged (viewFor (reportScore).getPagination ());
     else
       logger.warn ("no reportscore found");
+  }
+
+  // ---------------------------------------------------------------------------------//
+  private ReportScoreView viewFor (ReportScore reportScore)
+  // ---------------------------------------------------------------------------------//
+  {
+    return views.computeIfAbsent (reportScore, ReportScoreView::new);
   }
 
   // ---------------------------------------------------------------------------------//
@@ -149,9 +162,9 @@ class FormatBox
   {
     if (reportScore != null)
     {
-      selectButton (recordMakerButtons, reportScore.recordMaker);
-      selectButton (textMakerButtons, reportScore.textMaker);
-      selectButton (reportMakerButtons, reportScore.reportMaker);
+      selectButton (recordMakerButtons, reportScore.getRecordMaker ());
+      selectButton (textMakerButtons, reportScore.getTextMaker ());
+      selectButton (reportMakerButtons, reportScore.getReportMaker ());
     }
     else
       logger.warn ("Imperfect ReportScore selected");

@@ -4,18 +4,18 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.prefs.Preferences;
 
-import com.bytezone.dm3270.application.ConsolePane;
-import com.bytezone.dm3270.application.KeyboardStatusChangedEvent;
-import com.bytezone.dm3270.application.KeyboardStatusListener;
-import com.bytezone.dm3270.display.Screen;
-import com.bytezone.dm3270.display.ScreenChangeListener;
-import com.bytezone.dm3270.display.ScreenWatcher;
-import com.bytezone.dm3270.display.TSOCommandListener;
+import com.bytezone.dm3270.screen.AidSender;
+import com.bytezone.dm3270.screen.KeyboardStatusChangedEvent;
+import com.bytezone.dm3270.screen.KeyboardStatusListener;
+import com.bytezone.dm3270.screen.KeyboardState;
+import com.bytezone.dm3270.watch.ScreenChangeSource;
+import com.bytezone.dm3270.watch.ScreenChangeListener;
+import com.bytezone.dm3270.watch.ScreenWatcher;
+import com.bytezone.dm3270.watch.TSOCommandListener;
 import com.bytezone.dm3270.filetransfer.Transfer;
 import com.bytezone.dm3270.filetransfer.TransferListener;
 import com.bytezone.dm3270.filetransfer.TransferManager;
 import com.bytezone.dm3270.filetransfer.TransferManager.TransferStatus;
-import com.bytezone.dm3270.utilities.Site;
 import com.bytezone.dm3270.utilities.WindowSaver;
 import com.bytezone.reporter.application.ReporterNode;
 
@@ -42,7 +42,6 @@ public class TransfersStage extends Stage implements ScreenChangeListener,
   private final Preferences prefs = Preferences.userNodeForPackage (this.getClass ());
   private final WindowSaver windowSaver;
   private final MenuBar menuBar;
-  protected Site currentSite;
 
   private final TSOCommand tsoCommand;
   private final Button btnHide = new Button ("Hide Window");
@@ -56,7 +55,7 @@ public class TransfersStage extends Stage implements ScreenChangeListener,
   private final List<ScreenChangeListener> screenChangeListeners;
   private final List<KeyboardStatusListener> keyboardStatusListeners;
 
-  public TransfersStage (Screen screen)
+  public TransfersStage (KeyboardState screen, ScreenChangeSource screenChanges)
   {
     setTitle ("File Transfers");
 
@@ -64,7 +63,7 @@ public class TransfersStage extends Stage implements ScreenChangeListener,
     btnHide.setOnAction (e -> closeWindow ());
 
     tsoCommand = new TSOCommand ();
-    screen.getFieldManager ().addScreenChangeListener (tsoCommand);
+    screenChanges.addScreenChangeListener (tsoCommand);
 
     datasetTab = new DatasetTab (screen, tsoCommand);
     jobTab = new BatchJobTab (screen, tsoCommand);
@@ -117,7 +116,7 @@ public class TransfersStage extends Stage implements ScreenChangeListener,
     tsoCommand.setTransferManager (transferManager);
   }
 
-  public void setConsolePane (ConsolePane consolePane)
+  public void setConsolePane (AidSender consolePane)
   {
     tsoCommand.setConsolePane (consolePane);
   }

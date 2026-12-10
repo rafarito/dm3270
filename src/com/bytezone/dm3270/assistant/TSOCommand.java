@@ -2,11 +2,11 @@ package com.bytezone.dm3270.assistant;
 
 import java.io.File;
 
-import com.bytezone.dm3270.application.ConsolePane;
+import com.bytezone.dm3270.screen.AidSender;
 import com.bytezone.dm3270.commands.AIDCommand;
-import com.bytezone.dm3270.display.Field;
-import com.bytezone.dm3270.display.ScreenChangeListener;
-import com.bytezone.dm3270.display.ScreenWatcher;
+import com.bytezone.dm3270.screen.Field;
+import com.bytezone.dm3270.watch.ScreenChangeListener;
+import com.bytezone.dm3270.watch.ScreenWatcher;
 import com.bytezone.dm3270.filetransfer.IndFileCommand;
 import com.bytezone.dm3270.filetransfer.TransferManager;
 import com.bytezone.dm3270.utilities.Dm3270Utility;
@@ -27,10 +27,10 @@ public class TSOCommand implements ScreenChangeListener
   private final HBox hbox = new HBox (10);
 
   private final Label lblCommand = new Label ("TSO Command");
-  final TextField txtCommand = new TextField ();
-  final Button btnExecute = new Button ("Execute");
+  private final TextField txtCommand = new TextField ();
+  private final Button btnExecute = new Button ("Execute");
 
-  private ConsolePane consolePane;
+  private AidSender consolePane;
   private ScreenWatcher screenWatcher;
   private TransferManager transferManager;
   private byte[] buffer;
@@ -65,9 +65,25 @@ public class TSOCommand implements ScreenChangeListener
     this.file = file;
   }
 
-  public void setConsolePane (ConsolePane consolePane)
+  public void setConsolePane (AidSender consolePane)
   {
     this.consolePane = consolePane;
+  }
+
+  void setCommand (String command)
+  {
+    txtCommand.setText (command);
+  }
+
+  void clearCommand ()
+  {
+    txtCommand.setText ("");
+    btnExecute.setDisable (true);
+  }
+
+  void updateExecute (boolean screenAcceptsCommand)
+  {
+    btnExecute.setDisable (!screenAcceptsCommand || txtCommand.getText ().isEmpty ());
   }
 
   private void execute ()

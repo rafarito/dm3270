@@ -8,11 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import com.bytezone.dm3270.display.Screen;
-import com.bytezone.dm3270.display.ScreenDimensions;
+import com.bytezone.dm3270.screen.ScreenTarget;
+import com.bytezone.dm3270.screen.ScreenDimensions;
 import com.bytezone.dm3270.filetransfer.FileTransferInboundSF;
 import com.bytezone.dm3270.replyfield.*;
-import com.bytezone.dm3270.streams.TelnetState;
 import com.bytezone.dm3270.structuredfields.DefaultStructuredField;
 import com.bytezone.dm3270.structuredfields.QueryReplySF;
 import com.bytezone.dm3270.structuredfields.StructuredField;
@@ -52,10 +51,11 @@ public class ReadStructuredFieldCommand extends Command
     clientNames.put ("00235B1025AEAA11132E71EC16CD3B06", "dm3270 Model 5");
   }
 
+  // Monta a resposta Read Partition (Query) com as dimensoes da tela secundaria.
   // called from ReadPartitionSF via ReadPartitionQuery
-  public ReadStructuredFieldCommand (TelnetState telnetState)
+  public ReadStructuredFieldCommand (ScreenDimensions screenDimensions)
   {
-    this (buildReply (telnetState));
+    this (buildReply (screenDimensions));
   }
 
   public ReadStructuredFieldCommand (byte[] buffer)
@@ -156,12 +156,11 @@ public class ReadStructuredFieldCommand extends Command
     return screenDimensions;
   }
 
-  private static byte[] buildReply (TelnetState telnetState)
+  private static byte[] buildReply (ScreenDimensions screenDimensions)
   {
     Highlight highlight = new Highlight ();
     Color color = new Color ();
 
-    ScreenDimensions screenDimensions = telnetState.getSecondary ();
     ImplicitPartition partition =
         new ImplicitPartition (screenDimensions.rows, screenDimensions.columns);
 
@@ -200,7 +199,7 @@ public class ReadStructuredFieldCommand extends Command
   }
 
   @Override
-  public void process (Screen screen)
+  public void process (ScreenTarget screen)
   {
   }
 

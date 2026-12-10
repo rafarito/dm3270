@@ -1,34 +1,21 @@
 package com.bytezone.dm3270.plugins;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.List;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
+/**
+ * Camada de compatibilidade para JARs legados; novos plugins devem implementar Plugin.
+ * Nao remover nem alterar assinaturas/modificadores (contrato binario de terceiros).
+ */
+@Deprecated
 // -----------------------------------------------------------------------------------//
 public abstract class DefaultPlugin implements Plugin
 // -----------------------------------------------------------------------------------//
 {
-  private static final Logger logger = LoggerFactory.getLogger (DefaultPlugin.class);
-
   // ---------------------------------------------------------------------------------//
   protected String getMD5 (byte[] buffer)
   // ---------------------------------------------------------------------------------//
   {
-    try
-    {
-      byte[] digest = MessageDigest.getInstance ("MD5").digest (buffer);
-      //      return DatatypeConverter.printHexBinary (digest);
-      return toHex (digest);
-    }
-    catch (NoSuchAlgorithmException e)
-    {
-      logger.error ("NoSuchAlgorithmException in getMD5", e);
-    }
-    return "";
+    return PluginDigest.md5 (buffer);
   }
 
   //  protected static ScreenField getCursorField (PluginData data)
@@ -45,69 +32,41 @@ public abstract class DefaultPlugin implements Plugin
   protected static int countModifiableFields (PluginData data)
   // ---------------------------------------------------------------------------------//
   {
-    int count = 0;
-    for (PluginField field : data.screenFields)
-      if (!field.isProtected)
-        ++count;
-    return count;
+    return data.countModifiableFields ();
   }
 
   // ---------------------------------------------------------------------------------//
   protected static List<PluginField> getModifiableFields (PluginData data)
   // ---------------------------------------------------------------------------------//
   {
-    List<PluginField> fields = new ArrayList<> ();
-    for (PluginField field : data.screenFields)
-      if (!field.isProtected)
-        fields.add (field);
-    return fields;
+    return data.getModifiableFields ();
   }
 
   // ---------------------------------------------------------------------------------//
   protected static List<PluginField> getProtectedFields (PluginData data)
   // ---------------------------------------------------------------------------------//
   {
-    List<PluginField> fields = new ArrayList<> ();
-    for (PluginField field : data.screenFields)
-      if (field.isProtected)
-        fields.add (field);
-    return fields;
+    return data.getProtectedFields ();
   }
 
   // ---------------------------------------------------------------------------------//
   protected static List<PluginField> getAlphanumericFields (PluginData data)
   // ---------------------------------------------------------------------------------//
   {
-    List<PluginField> fields = new ArrayList<> ();
-    for (PluginField field : data.screenFields)
-      if (field.isAlpha)
-        fields.add (field);
-    return fields;
+    return data.getAlphanumericFields ();
   }
 
   // ---------------------------------------------------------------------------------//
   protected static List<PluginField> getNumericFields (PluginData data)
   // ---------------------------------------------------------------------------------//
   {
-    List<PluginField> fields = new ArrayList<> ();
-    for (PluginField field : data.screenFields)
-      if (!field.isAlpha)
-        fields.add (field);
-    return fields;
+    return data.getNumericFields ();
   }
 
   // ---------------------------------------------------------------------------------//
   static String toHex (byte[] bytes)
   // ---------------------------------------------------------------------------------//
   {
-    StringBuilder builder = new StringBuilder (bytes.length * 2);
-    for (int i = 0; i < bytes.length; i++)
-    {
-      int digit = (bytes[i] >> 4) & 0xF;
-      builder.append (digit < 10 ? (char) ('0' + digit) : (char) ('A' - 10 + digit));
-      digit = (bytes[i] & 0xF);
-      builder.append (digit < 10 ? (char) ('0' + digit) : (char) ('A' - 10 + digit));
-    }
-    return builder.toString ();
+    return PluginDigest.toHex (bytes);
   }
 }

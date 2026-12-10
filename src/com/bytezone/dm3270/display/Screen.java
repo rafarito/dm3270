@@ -1,27 +1,26 @@
 package com.bytezone.dm3270.display;
 
-import static com.bytezone.dm3270.application.Console.Function.TERMINAL;
+import static com.bytezone.dm3270.runtime.TerminalFunction.TERMINAL;
 import static com.bytezone.dm3270.commands.AIDCommand.NO_AID_SPECIFIED;
 
 import java.awt.Toolkit;
-import java.io.UnsupportedEncodingException;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
+import java.util.function.Consumer;
 import java.util.prefs.Preferences;
 
-import com.bytezone.dm3270.application.Console.Function;
-import com.bytezone.dm3270.application.ConsolePane;
-import com.bytezone.dm3270.application.KeyboardStatusChangedEvent;
-import com.bytezone.dm3270.application.KeyboardStatusListener;
+import com.bytezone.dm3270.runtime.TerminalFunction;
+import com.bytezone.dm3270.screen.KeyboardStatusListener;
 import com.bytezone.dm3270.assistant.TransfersStage;
-import com.bytezone.dm3270.attributes.Attribute;
 import com.bytezone.dm3270.attributes.ColorAttribute;
 import com.bytezone.dm3270.commands.AIDCommand;
-import com.bytezone.dm3270.commands.Command;
+import com.bytezone.dm3270.commands.ConsoleLines;
+import com.bytezone.dm3270.commands.ReadStructuredFieldCommand;
 import com.bytezone.dm3270.commands.SystemMessage;
+import com.bytezone.dm3270.commands.SystemMessageView;
 import com.bytezone.dm3270.commands.WriteControlCharacter;
+import com.bytezone.dm3270.console.ConsoleLog;
+import com.bytezone.dm3270.datasets.DatasetStore;
 import com.bytezone.dm3270.console.ConsoleLogStage;
 import com.bytezone.dm3270.filetransfer.Transfer;
 import com.bytezone.dm3270.filetransfer.Transfer.TransferType;
@@ -30,10 +29,25 @@ import com.bytezone.dm3270.filetransfer.TransferManager;
 import com.bytezone.dm3270.filetransfer.TransferManager.TransferStatus;
 import com.bytezone.dm3270.filetransfer.TransferMenu;
 import com.bytezone.dm3270.orders.BufferAddress;
+import com.bytezone.dm3270.plugins.PluginHost;
 import com.bytezone.dm3270.plugins.PluginsStage;
+import com.bytezone.dm3270.screen.ContextManager;
+import com.bytezone.dm3270.screen.Cursor;
+import com.bytezone.dm3270.screen.CursorHost;
+import com.bytezone.dm3270.screen.Field;
+import com.bytezone.dm3270.screen.FieldHost;
+import com.bytezone.dm3270.screen.HostWriteCompletion;
+import com.bytezone.dm3270.screen.KeyboardTarget;
+import com.bytezone.dm3270.screen.Pen;
+import com.bytezone.dm3270.screen.ScreenDimensions;
+import com.bytezone.dm3270.screen.ScreenOption;
+import com.bytezone.dm3270.screen.ScreenPosition;
+import com.bytezone.dm3270.screen.ScreenTarget;
+import com.bytezone.dm3270.watch.ScreenChangeListener;
+import com.bytezone.dm3270.watch.ScreenWatcher;
+import com.bytezone.dm3270.streams.SessionDisplay;
 import com.bytezone.dm3270.streams.TelnetState;
 import com.bytezone.dm3270.streams.TelnetStateListener;
-import com.bytezone.dm3270.structuredfields.SetReplyModeSF;
 import com.bytezone.dm3270.utilities.Site;
 
 import org.slf4j.Logger;
@@ -43,16 +57,17 @@ import javafx.application.Platform;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.MenuItem;
+import javafx.scene.text.Font;
 import javafx.stage.Stage;
-import javafx.scene.input.MouseEvent;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 
 // -----------------------------------------------------------------------------------//
-public class Screen extends Canvas
-    implements DisplayScreen, TransferListener, TelnetStateListener
+public class Screen extends Canvas implements ScreenTarget, CursorHost, FieldHost,
+    SystemMessageView, TransferListener, TelnetStateListener, PluginHost, SessionDisplay,
+    KeyboardTarget
 // -----------------------------------------------------------------------------------//
 {
   private static final Logger logger = LoggerFactory.getLogger (Screen.class);
@@ -60,11 +75,8 @@ public class Screen extends Canvas
   private static final Toolkit defaultToolkit = Toolkit.getDefaultToolkit ();
   private static final boolean SHOW_CURSOR = true;
   private static final boolean HIDE_CURSOR = false;
-  private static final byte[] saveScreenReplyTypes =
-      { Attribute.XA_HIGHLIGHTING, Attribute.XA_FGCOLOR, Attribute.XA_CHARSET,
-        Attribute.XA_BGCOLOR, Attribute.XA_TRANSPARENCY };
 
-  private final Function function;
+  private final TerminalFunction function;
 
   private final ScreenPosition[] screenPositions;
   private final FieldManager fieldManager;
@@ -79,7 +91,8 @@ public class Screen extends Canvas
   private final PluginsStage pluginsStage;
   private final TransfersStage transfersStage;
   private final ConsoleLogStage consoleLogStage;
-  private ConsolePane consolePane;
+  private ConsoleLog consoleLog;
+  private ConsoleView consolePane;
   private final TelnetState telnetState;
 
   private final GraphicsContext gc;
@@ -89,31 +102,21 @@ public class Screen extends Canvas
   private final Pen pen;
   private final Cursor cursor;
   private final ScreenSelection screenSelection;
+  private final HostWriteCompletion hostWriteCompletion = new HostWriteCompletion (
+      this::getFieldCount, this::isKeyboardLocked, this::checkRecording,
+      this::processPluginAuto);
   private ScreenOption currentScreen;
 
-  private byte currentAID;
-  private byte replyMode;
-  private byte[] replyTypes = new byte[0];
+  private final ScreenReply screenReply;
 
   private int insertedCursorPosition = -1;
-  private boolean keyboardLocked;
-  private boolean insertMode;
-  private boolean readModifiedAll = false;
-
-  public enum BuildInstruction
-  {
-    BUILD_FIELDS, DONT_BUILD_FIELDS
-  }
-
-  public enum ScreenOption
-  {
-    DEFAULT, ALTERNATE
-  }
+  private final KeyboardStatus keyboardStatus = new KeyboardStatus ();
 
   // ---------------------------------------------------------------------------------//
   public Screen (ScreenDimensions defaultScreenDimensions,
-      ScreenDimensions alternateScreenDimensions, Preferences prefs, Function function,
-      PluginsStage pluginsStage, Site serverSite, TelnetState telnetState)
+      ScreenDimensions alternateScreenDimensions, Preferences prefs, TerminalFunction function,
+      PluginsStage pluginsStage, Site serverSite, TelnetState telnetState,
+      DatasetStore datasetStore)
   // ---------------------------------------------------------------------------------//
   {
     this.defaultScreenDimensions = defaultScreenDimensions;
@@ -126,17 +129,18 @@ public class Screen extends Canvas
 
     cursor = new Cursor (this, screenDimensions);
     gc = getGraphicsContext2D ();
-    screenSelection = new ScreenSelection (this);
-    setupMouseHandlers ();
+    screenSelection = new ScreenSelection (new Selection ());
+    new ScreenMouseInput (this, cursor, screenSelection,
+        () -> getFontManager ().getFontDetails (), this::getScreenDimensions).install ();
 
     contextManager = new ContextManager ();
-    fontManager = FontManager.getInstance (this, prefs);
-    fieldManager = new FieldManager (this, contextManager, screenDimensions, serverSite);
+    fontManager = FontManager.getInstance (this::fontChanged, prefs);
+    fieldManager = new FieldManager (this, contextManager, screenDimensions, datasetStore);
     historyManager = new HistoryManager (screenDimensions, contextManager, fieldManager);
-    transfersStage = new TransfersStage (this);
+    transfersStage = new TransfersStage (this, fieldManager);
 
-    consoleLogStage = new ConsoleLogStage (this);
-    systemMessage = new SystemMessage (this, transfersStage, screenDimensions);
+    consoleLogStage = new ConsoleLogStage ();
+    systemMessage = new SystemMessage (this, transfersStage, screenDimensions, this);
 
     transferManager = new TransferManager (this::getPrefix, serverSite);
     transferMenu = new TransferMenu (serverSite, transferManager);
@@ -144,9 +148,11 @@ public class Screen extends Canvas
     transfersStage.setTransferManager (transferManager);
 
     screenPositions = new ScreenPosition[screenDimensions.size];
-    pen = Pen.getInstance (screenPositions, gc, contextManager, screenDimensions);
+    pen = Pen.getInstance (screenPositions, new FxScreenCanvas (gc), contextManager,
+        screenDimensions);
 
     screenPacker = new ScreenPacker (pen, fieldManager);
+    screenReply = new ScreenReply (screenPacker, () -> getScreenCursor ().getLocation ());
 
     screenPacker.addTSOCommandListener (transfersStage);
     screenPacker.addTSOCommandListener (transferManager);
@@ -165,73 +171,6 @@ public class Screen extends Canvas
 
     this.pluginsStage = pluginsStage;
     pluginsStage.setScreen (this);
-  }
-
-  // ---------------------------------------------------------------------------------//
-  private void setupMouseHandlers ()
-  // ---------------------------------------------------------------------------------//
-  {
-    setOnMousePressed (this::handleMousePressed);
-    setOnMouseDragged (this::handleMouseDragged);
-    setOnMouseReleased (this::handleMouseReleased);
-  }
-
-  // ---------------------------------------------------------------------------------//
-  private void handleMousePressed (MouseEvent event)
-  // ---------------------------------------------------------------------------------//
-  {
-    // Clear any previous selection
-    screenSelection.clearSelection ();
-    
-    int position = mouseToPosition (event.getX (), event.getY ());
-    if (position >= 0)
-    {
-      // Move cursor first, then start selection so selection visual takes priority
-      if (cursor.isVisible ())
-        cursor.moveTo (position);
-
-      screenSelection.startSelection (position);
-    }
-    
-    requestFocus ();
-  }
-
-  // ---------------------------------------------------------------------------------//
-  private void handleMouseDragged (MouseEvent event)
-  // ---------------------------------------------------------------------------------//
-  {
-    int position = mouseToPosition (event.getX (), event.getY ());
-    if (position >= 0)
-      screenSelection.extendSelection (position);
-  }
-
-  // ---------------------------------------------------------------------------------//
-  private void handleMouseReleased (MouseEvent event)
-  // ---------------------------------------------------------------------------------//
-  {
-    int position = mouseToPosition (event.getX (), event.getY ());
-    if (position >= 0)
-      screenSelection.endSelection (position);
-  }
-
-  // ---------------------------------------------------------------------------------//
-  int mouseToPosition (double mouseX, double mouseY)
-  // ---------------------------------------------------------------------------------//
-  {
-    FontDetails fontDetails = fontManager.getFontDetails ();
-    if (fontDetails == null)
-      return -1;
-
-    ScreenDimensions dims = getScreenDimensions ();
-
-    int col = (int) ((mouseX - dims.xOffset) / fontDetails.width);
-    int row = (int) ((mouseY - dims.yOffset) / fontDetails.height);
-
-    // Clamp to valid range
-    col = Math.max (0, Math.min (dims.columns - 1, col));
-    row = Math.max (0, Math.min (dims.rows - 1, row));
-
-    return row * dims.columns + col;
   }
 
   // ---------------------------------------------------------------------------------//
@@ -255,6 +194,36 @@ public class Screen extends Canvas
     int from = Math.min (oldMin, newMin);
     int to = Math.max (oldMax, newMax);
     redrawRange (from, to);
+  }
+
+  // Classe interna privada para manter redrawRange e redrawSelection com acesso de pacote.
+  // ---------------------------------------------------------------------------------//
+  private final class Selection implements SelectionHost
+  // ---------------------------------------------------------------------------------//
+  {
+    @Override
+    public ScreenDimensions getScreenDimensions ()
+    {
+      return Screen.this.getScreenDimensions ();
+    }
+
+    @Override
+    public ScreenPosition getScreenPosition (int position)
+    {
+      return Screen.this.getScreenPosition (position);
+    }
+
+    @Override
+    public void redrawRange (int from, int to)
+    {
+      Screen.this.redrawRange (from, to);
+    }
+
+    @Override
+    public void redrawSelection (int oldMin, int oldMax, int newMin, int newMax)
+    {
+      Screen.this.redrawSelection (oldMin, oldMax, newMin, newMax);
+    }
   }
 
   // ---------------------------------------------------------------------------------//
@@ -286,8 +255,17 @@ public class Screen extends Canvas
     }
   }
 
+  // Expoe clearSelection em KeyboardTarget sem acoplar a ScreenSelection (display/JavaFX).
   // ---------------------------------------------------------------------------------//
-  public ScreenSelection getScreenSelection ()
+  @Override
+  public void clearSelection ()
+  // ---------------------------------------------------------------------------------//
+  {
+    screenSelection.clearSelection ();
+  }
+
+  // ---------------------------------------------------------------------------------//
+  ScreenSelection getScreenSelection ()
   // ---------------------------------------------------------------------------------//
   {
     return screenSelection;
@@ -330,6 +308,13 @@ public class Screen extends Canvas
   }
 
   // ---------------------------------------------------------------------------------//
+  @Override
+  public ReadStructuredFieldCommand buildQueryReply ()
+  {
+    return new ReadStructuredFieldCommand (telnetState.getSecondary ());
+  }
+
+  // ---------------------------------------------------------------------------------//
   public TelnetState getTelnetState ()
   // ---------------------------------------------------------------------------------//
   {
@@ -366,16 +351,35 @@ public class Screen extends Canvas
   }
 
   // ---------------------------------------------------------------------------------//
+  @Override
+  public void showProfile (String profileMessageText1, String profileMessageText2)
+  // ---------------------------------------------------------------------------------//
+  {
+    Profile profile = new Profile (profileMessageText1, profileMessageText2);
+    Platform.runLater ( () -> profile.showAndWait ());
+  }
+
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public ConsoleLines openConsoleLog ()
+  // ---------------------------------------------------------------------------------//
+  {
+    Font displayFont = Font.font ("Monospaced", 13);
+    consoleLog = new ConsoleLog (displayFont);
+    return consoleLog;
+  }
+
+  // ---------------------------------------------------------------------------------//
   public void setIsConsole ()
   // ---------------------------------------------------------------------------------//
   {
     consolePane.setIsConsole (true);
-    consoleLogStage.setConsoleLog (systemMessage.getConsoleLog ());
+    consoleLogStage.setConsoleLog (consoleLog);
   }
 
   // called from the ConsolePane constructor
   // ---------------------------------------------------------------------------------//
-  public void setConsolePane (ConsolePane consolePane)
+  public void setConsolePane (ConsoleView consolePane)
   // ---------------------------------------------------------------------------------//
   {
     this.consolePane = consolePane;
@@ -392,6 +396,47 @@ public class Screen extends Canvas
   // ---------------------------------------------------------------------------------//
   {
     consolePane.setStatusText (text);
+  }
+
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public int getFieldCount ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return fieldManager.size ();
+  }
+
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public java.util.Optional<Field> getFieldAt (int position)
+  // ---------------------------------------------------------------------------------//
+  {
+    return fieldManager.getFieldAt (position);
+  }
+
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public List<Field> getFields ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return fieldManager.getFields ();
+  }
+
+  // called from WriteCommand.process()
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public void hostWriteCompleted (boolean freshContent, Consumer<AIDCommand> reply)
+  // ---------------------------------------------------------------------------------//
+  {
+    hostWriteCompletion.completed (freshContent, reply);
+  }
+
+  // called from HostWriteCompletion.completed()
+  // ---------------------------------------------------------------------------------//
+  private AIDCommand processPluginAuto ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return pluginsStage.processPluginAuto ();
   }
 
   // ---------------------------------------------------------------------------------//
@@ -431,13 +476,6 @@ public class Screen extends Canvas
 
   // called by WriteCommand.process()
   // ---------------------------------------------------------------------------------//
-  public PluginsStage getPluginsStage ()
-  // ---------------------------------------------------------------------------------//
-  {
-    return pluginsStage;
-  }
-
-  // ---------------------------------------------------------------------------------//
   public TransfersStage getAssistantStage ()
   // ---------------------------------------------------------------------------------//
   {
@@ -460,17 +498,10 @@ public class Screen extends Canvas
   }
 
   // ---------------------------------------------------------------------------------//
-  public Function getFunction ()
+  public TerminalFunction getFunction ()
   // ---------------------------------------------------------------------------------//
   {
     return function;
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public String getPreviousTSOCommand ()
-  // ---------------------------------------------------------------------------------//
-  {
-    return screenPacker.getPreviousTSOCommand ();
   }
 
   // called from AIDCommand.process()
@@ -481,21 +512,14 @@ public class Screen extends Canvas
     screenPacker.addTSOCommand (command);
   }
 
-  // ---------------------------------------------------------------------------------//
-  public void listTSOCommands ()
-  // ---------------------------------------------------------------------------------//
-  {
-    screenPacker.listTSOCommands ();
-  }
-
-  // display a message on the screen - only used when logging off
+  // display a message on the screen (called from TelnetListener.close() and ConsolePane)
   // ---------------------------------------------------------------------------------//
   public void displayText (String text)
   // ---------------------------------------------------------------------------------//
   {
-    gc.setFill (ColorAttribute.colors[8]);                // black
+    gc.setFill (FxPalette.toFx (ColorAttribute.colors[8]));                // black
     gc.fillRect (0, 0, getWidth (), getHeight ());
-    gc.setFill (ColorAttribute.colors[5]);                // turquoise
+    gc.setFill (FxPalette.toFx (ColorAttribute.colors[5]));                // turquoise
 
     int x = 120;
     int y = 100;
@@ -525,8 +549,7 @@ public class Screen extends Canvas
   public void resetInsertMode ()
   // ---------------------------------------------------------------------------------//
   {
-    if (insertMode)
-      toggleInsertMode ();
+    keyboardStatus.resetInsertMode ();
   }
 
   // called from ConsoleKeyPress.handle()
@@ -535,8 +558,7 @@ public class Screen extends Canvas
   public void toggleInsertMode ()
   // ---------------------------------------------------------------------------------//
   {
-    insertMode = !insertMode;
-    fireKeyboardStatusChange ("");
+    keyboardStatus.toggleInsertMode ();
   }
 
   // called from Cursor.typeChar()
@@ -545,7 +567,7 @@ public class Screen extends Canvas
   public boolean isInsertMode ()
   // ---------------------------------------------------------------------------------//
   {
-    return insertMode;
+    return keyboardStatus.isInsertMode ();
   }
 
   // called from EraseAllUnprotectedCommand.process()
@@ -570,23 +592,15 @@ public class Screen extends Canvas
     fieldManager.buildFields (screenPositions);        // what about resetModified?
   }
 
-  // called from WriteCommand.process()
+  // called from HostWriteCompletion.completed()
   // ---------------------------------------------------------------------------------//
-  public void checkRecording ()
+  private void checkRecording ()
   // ---------------------------------------------------------------------------------//
   {
-    byte savedReplyMode = replyMode;
-    byte[] savedReplyTypes = replyTypes;
-
-    setReplyMode (SetReplyModeSF.RM_CHARACTER, saveScreenReplyTypes);
-    historyManager.saveScreen (readBuffer ());
-
-    setReplyMode (savedReplyMode, savedReplyTypes);
+    screenReply.recordBuffer (historyManager::saveScreen);
   }
 
-  // called from this.eraseAllUnprotected()
-  // called from this.resize()
-  // called from Write.process()
+  // called from eraseAllUnprotected(), fontChanged(), and WriteCommand.process()
   // ---------------------------------------------------------------------------------//
   public void draw ()
   // ---------------------------------------------------------------------------------//
@@ -613,23 +627,18 @@ public class Screen extends Canvas
   // called from Cursor.eraseEOL()
   // called from Cursor.moveTo()
   // ---------------------------------------------------------------------------------//
-  void drawPosition (int position, boolean hasCursor)
+  @Override
+  public void drawPosition (int position, boolean hasCursor)
   // ---------------------------------------------------------------------------------//
   {
     screenPositions[position].draw (hasCursor);
   }
 
-  // called from FontManager() before we are fully initialised
-  // called from FontManager.setFont()
-  void fontChanged (FontDetails fontDetails)
+  // called from FontManager() before we are fully initialised,
+  // FontManager.setFont() (adjustStage=true), or window resize (adjustStage=false)
+  private void fontChanged (FontDetails fontDetails, boolean adjustStage)
   {
-    fontChanged (fontDetails, true);
-  }
-
-  // called with adjustStage=false when resize comes from user dragging the window
-  void fontChanged (FontDetails fontDetails, boolean adjustStage)
-  {
-    contextManager.setFontDetails (fontDetails);
+    contextManager.setFontMetrics (fontDetails.metrics ());
 
     // always use the largest available screen
     ScreenDimensions screenDimensions = alternateScreenDimensions == null
@@ -639,6 +648,9 @@ public class Screen extends Canvas
     setHeight (fontDetails.height * screenDimensions.rows + screenDimensions.yOffset * 2);
 
     gc.setFont (fontDetails.font);
+
+    // the two null checks below are the protection for the call from inside our own
+    // constructor: neither the console pane nor the screen positions exist yet
     if (consolePane != null)
       consolePane.setStatusFont ();
 
@@ -668,13 +680,14 @@ public class Screen extends Canvas
   void eraseScreen ()
   // ---------------------------------------------------------------------------------//
   {
-    gc.setFill (ColorAttribute.colors[8]);             // black
+    gc.setFill (FxPalette.toFx (ColorAttribute.colors[8]));             // black
     gc.fillRect (0, 0, getWidth (), getHeight ());
   }
 
   // called from Cursor.home()
   // ---------------------------------------------------------------------------------//
-  Optional<Field> getHomeField ()
+  @Override
+  public Optional<Field> getHomeField ()
   // ---------------------------------------------------------------------------------//
   {
     List<Field> fields = fieldManager.getUnprotectedFields ();
@@ -687,40 +700,22 @@ public class Screen extends Canvas
   public void setAID (byte aid)
   // ---------------------------------------------------------------------------------//
   {
-    currentAID = aid;
+    screenReply.setAID (aid);
   }
 
   // ---------------------------------------------------------------------------------//
   public byte getAID ()
   // ---------------------------------------------------------------------------------//
   {
-    return currentAID;
+    return screenReply.getAID ();
   }
 
   // called from SetReplyModeSF
-  // called from this.checkRecording()
   // ---------------------------------------------------------------------------------//
   public void setReplyMode (byte replyMode, byte[] replyTypes)
   // ---------------------------------------------------------------------------------//
   {
-    this.replyMode = replyMode;
-    this.replyTypes = replyTypes;
-  }
-
-  // ---------------------------------------------------------------------------------//
-  public void setFieldText (Field field, String text)
-  // ---------------------------------------------------------------------------------//
-  {
-    try
-    {
-      field.setText (text.getBytes ("CP1047"));
-      field.setModified (true);
-      field.draw ();                      // draws the field without a cursor
-    }
-    catch (UnsupportedEncodingException e)
-    {
-      logger.error ("Unsupported encoding exception while setting text", e);
-    }
+    screenReply.setReplyMode (replyMode, replyTypes);
   }
 
   // ---------------------------------------------------------------------------------//
@@ -846,54 +841,31 @@ public class Screen extends Canvas
   // Convert screen contents to an AID command
   // ---------------------------------------------------------------------------------//
 
-  // called from ConsoleKeyPress.handle() in response to a user command
-  // called from this.readModifiedFields(0x..) below
+  // called from ConsolePane.sendAID() in response to a user command
+  // called from PluginsStage.processReply()
 
   // ---------------------------------------------------------------------------------//
   public AIDCommand readModifiedFields ()
   // ---------------------------------------------------------------------------------//
   {
-    return screenPacker.readModifiedFields (currentAID, getScreenCursor ().getLocation (),
-        readModifiedAll);
+    return screenReply.readModifiedFields ();
   }
 
-  // Called from:
-  //      ReadCommand.process() in response to a ReadBuffer (F2) command
-  //      ReadPartitionSF.process() in response to a ReadBuffer (F2) command
-  //      ScreenHistory.requestScreen()
+  // Called from ReadCommand.process() (ReadBuffer F2) and ReadPartitionSF.process()
   // ---------------------------------------------------------------------------------//
   public AIDCommand readBuffer ()
   // ---------------------------------------------------------------------------------//
   {
-    return screenPacker.readBuffer (currentAID, getScreenCursor ().getLocation (),
-        replyMode, replyTypes);
+    return screenReply.readBuffer ();
   }
 
-  // Called from ReadCommand.process() in response to a ReadModified (F6)
-  // or a ReadModifiedAll (6E) command
-  // Called from ReadPartitionSF.process() in response to a ReadModified (F6)
-  // or a ReadModifiedAll (6E) command
+  // Called from ReadCommand.process() (ReadModified F6 / ReadModifiedAll 6E)
+  // and ReadPartitionSF.process()
   // ---------------------------------------------------------------------------------//
   public AIDCommand readModifiedFields (byte type)
   // ---------------------------------------------------------------------------------//
   {
-    switch (type)
-    {
-      case Command.READ_MODIFIED_F6:
-        return readModifiedFields ();
-
-      case Command.READ_MODIFIED_ALL_6E:
-        readModifiedAll = true;
-        AIDCommand command = readModifiedFields ();
-        readModifiedAll = false;
-        return command;
-
-      default:
-        logger.warn ("Unknown type in Screen.readModifiedFields()");
-        break;
-    }
-
-    return null;
+    return screenReply.readModifiedFields (type);
   }
 
   // ---------------------------------------------------------------------------------//
@@ -925,16 +897,14 @@ public class Screen extends Canvas
   {
     setAID (NO_AID_SPECIFIED);
     cursor.setVisible (true);
-    keyboardLocked = false;
-    fireKeyboardStatusChange ("");
+    keyboardStatus.unlock ();
   }
 
   // ---------------------------------------------------------------------------------//
   public void lockKeyboard (String keyName)
   // ---------------------------------------------------------------------------------//
   {
-    keyboardLocked = true;
-    fireKeyboardStatusChange (keyName);
+    keyboardStatus.lock (keyName);
 
     if (function == TERMINAL)
       cursor.setVisible (false);
@@ -951,38 +921,25 @@ public class Screen extends Canvas
   public boolean isKeyboardLocked ()
   // ---------------------------------------------------------------------------------//
   {
-    return keyboardLocked;
+    return keyboardStatus.isLocked ();
   }
 
   // ---------------------------------------------------------------------------------//
   // Listener events
   // ---------------------------------------------------------------------------------//
 
-  private final Set<KeyboardStatusListener> keyboardChangeListeners = new HashSet<> ();
-
-  // ---------------------------------------------------------------------------------//
-  private void fireKeyboardStatusChange (String keyName)
-  // ---------------------------------------------------------------------------------//
-  {
-    KeyboardStatusChangedEvent evt =
-        new KeyboardStatusChangedEvent (insertMode, keyboardLocked, keyName);
-    keyboardChangeListeners.forEach (l -> l.keyboardStatusChanged (evt));
-  }
-
   // ---------------------------------------------------------------------------------//
   public void addKeyboardStatusChangeListener (KeyboardStatusListener listener)
   // ---------------------------------------------------------------------------------//
   {
-    if (!keyboardChangeListeners.contains (listener))
-      keyboardChangeListeners.add (listener);
+    keyboardStatus.addKeyboardStatusChangeListener (listener);
   }
 
   // ---------------------------------------------------------------------------------//
   public void removeKeyboardStatusChangeListener (KeyboardStatusListener listener)
   // ---------------------------------------------------------------------------------//
   {
-    if (keyboardChangeListeners.contains (listener))
-      keyboardChangeListeners.remove (listener);
+    keyboardStatus.removeKeyboardStatusChangeListener (listener);
   }
 
   // ---------------------------------------------------------------------------------//
@@ -996,8 +953,8 @@ public class Screen extends Canvas
     if (historyManager.size () == 0)
       return Optional.empty ();
 
-    historyManager.pause (keyboardLocked);
-    keyboardLocked = true;
+    historyManager.pause (keyboardStatus.isLocked ());
+    keyboardStatus.setLockedQuietly (true);
 
     return Optional.of (historyManager);
   }
@@ -1006,6 +963,6 @@ public class Screen extends Canvas
   public void resume ()                     // also triggered by cmd-s
   // ---------------------------------------------------------------------------------//
   {
-    keyboardLocked = historyManager.resume ();
+    keyboardStatus.setLockedQuietly (historyManager.resume ());
   }
 }

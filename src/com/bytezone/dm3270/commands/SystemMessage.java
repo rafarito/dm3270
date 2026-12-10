@@ -5,16 +5,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.bytezone.dm3270.assistant.BatchJobListener;
-import com.bytezone.dm3270.console.ConsoleLog;
-import com.bytezone.dm3270.display.Screen;
-import com.bytezone.dm3270.display.ScreenDimensions;
+import com.bytezone.dm3270.screen.ConsoleSwitch;
+import com.bytezone.dm3270.screen.ScreenDimensions;
 import com.bytezone.dm3270.orders.Order;
 import com.bytezone.dm3270.orders.TextOrder;
 import com.bytezone.dm3270.utilities.Dm3270Utility;
 
-import javafx.application.Platform;
-import javafx.scene.control.MenuItem;
-import javafx.scene.text.Font;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -77,14 +73,13 @@ public class SystemMessage
 
   private static final Pattern twoDigits = Pattern.compile ("\\d\\d");
 
-  private final Screen screen;
+  private final ConsoleSwitch screen;
   private final BatchJobListener batchJobListener;
-  private Profile profile;
+  private final SystemMessageView view;
 
   private boolean isConsole;
-  private ConsoleLog consoleLog;
+  private ConsoleLines consoleLog;
 
-  private MenuItem menuItem;
   private int lastOrdersSize;
 
   private final String[] tempLines = new String[20];
@@ -99,22 +94,18 @@ public class SystemMessage
     IPL, CONSOLE
   }
 
-  public SystemMessage (Screen screen, BatchJobListener batchJobListener,
-      ScreenDimensions screenDimensions)
+  public SystemMessage (ConsoleSwitch screen, BatchJobListener batchJobListener,
+      ScreenDimensions screenDimensions, SystemMessageView view)
   {
     this.screen = screen;
     this.batchJobListener = batchJobListener;
+    this.view = view;
     screenWidth = screenDimensions.columns;
   }
 
   public void setScreenDimensions (ScreenDimensions screenDimensions)
   {
     screenWidth = screenDimensions.columns;
-  }
-
-  public ConsoleLog getConsoleLog ()
-  {
-    return consoleLog;
   }
 
   void checkSystemMessage (boolean eraseWrite, List<Order> orders, int length)
@@ -279,10 +270,7 @@ public class SystemMessage
     int pos3 = profileMessageText1.indexOf ("PREFIX(");
 
     if (pos1 >= 0 && pos2 >= 0 && pos3 >= 0)
-    {
-      profile = new Profile (profileMessageText1, profileMessageText2);
-      Platform.runLater ( () -> profile.showAndWait ());
-    }
+      view.showProfile (profileMessageText1, profileMessageText2);
   }
 
   private void checkConsoleOutput (List<Order> orders)
@@ -293,8 +281,7 @@ public class SystemMessage
       int pos = message.indexOf (" SELECTED FOR IPL ");
       if (pos >= 0)
       {
-        Font displayFont = Font.font ("Monospaced", 13);
-        consoleLog = new ConsoleLog (displayFont);
+        consoleLog = view.openConsoleLog ();
         isConsole = true;
         consoleMode = ConsoleMode.IPL;
         screen.setIsConsole ();
@@ -392,10 +379,5 @@ public class SystemMessage
       tempLines[totLines++] = line;
     }
     return totLines;
-  }
-
-  public MenuItem getConsoleMenuItem ()
-  {
-    return menuItem;
   }
 }

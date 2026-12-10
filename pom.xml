@@ -25,6 +25,7 @@
       mantem `mvn surefire:test` funcionando quando o agente nao roda.
     -->
     <jacoco.argLine/>
+    <archunit.version>1.3.0</archunit.version>
     <slf4j.version>2.0.17</slf4j.version>
     <logback.version>1.5.18</logback.version>
   </properties>
@@ -77,6 +78,14 @@
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
       <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- Regras de arquitetura; baseline congelado versionado em test/archunit-baseline -->
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit-junit5</artifactId>
+      <version>${archunit.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -166,6 +175,7 @@
           <targetClasses>
             <param>com.bytezone.dm3270.utilities.Dm3270Utility</param>
             <param>com.bytezone.dm3270.utilities.FileSaver</param>
+            <param>com.bytezone.dm3270.utilities.SiteValue</param>
             <param>com.bytezone.dm3270.orders.*</param>
             <param>com.bytezone.dm3270.attributes.*</param>
             <param>com.bytezone.dm3270.commands.*</param>
@@ -176,23 +186,39 @@
             <param>com.bytezone.dm3270.replyfield.*</param>
             <param>com.bytezone.dm3270.filetransfer.*</param>
             <param>com.bytezone.dm3270.database.*</param>
-            <param>com.bytezone.dm3270.session.SessionReader</param>
+            <param>com.bytezone.dm3270.datasets.*</param>
+            <param>com.bytezone.dm3270.session.*</param>
             <param>com.bytezone.dm3270.streams.TelnetState</param>
             <param>com.bytezone.dm3270.streams.TerminalServer</param>
             <param>com.bytezone.dm3270.streams.TelnetSocket</param>
             <param>com.bytezone.dm3270.streams.SslContextFactory</param>
+            <param>com.bytezone.dm3270.plugins.PluginJars</param>
+            <param>com.bytezone.dm3270.plugins.PluginDigest</param>
             <param>com.bytezone.dm3270.plugins.PluginData</param>
             <param>com.bytezone.dm3270.plugins.PluginField</param>
             <param>com.bytezone.dm3270.plugins.ScreenLocation</param>
-            <param>com.bytezone.dm3270.display.ScreenDimensions</param>
+            <param>com.bytezone.dm3270.watch.*</param>
+            <param>com.bytezone.dm3270.runtime.TerminalModel</param>
+            <param>com.bytezone.dm3270.screen.ScreenDimensions</param>
+            <param>com.bytezone.dm3270.screen.ScreenPosition</param>
+            <param>com.bytezone.dm3270.screen.ScreenContext</param>
+            <param>com.bytezone.dm3270.screen.ContextManager</param>
+            <param>com.bytezone.dm3270.screen.Cursor</param>
+            <param>com.bytezone.dm3270.screen.Pen</param>
+            <param>com.bytezone.dm3270.screen.PenType1</param>
+            <param>com.bytezone.dm3270.screen.FontMetrics</param>
+            <param>com.bytezone.dm3270.screen.ScreenOption</param>
+            <param>com.bytezone.dm3270.display.FxPalette</param>
             <param>com.bytezone.reporter.record.*</param>
             <param>com.bytezone.reporter.text.*</param>
             <param>com.bytezone.reporter.reports.*</param>
             <param>com.bytezone.reporter.file.MainframeFile</param>
             <param>com.bytezone.reporter.file.RecordTester</param>
+            <param>com.bytezone.reporter.file.ReportScore</param>
             <param>com.bytezone.reporter.file.ReportData</param>
             <param>com.bytezone.reporter.file.ReportTester</param>
             <param>com.bytezone.reporter.file.TextTester</param>
+            <param>com.bytezone.dm3270.application.LaunchCoordinator</param>
           </targetClasses>
           <!--
             Excluidos por serem testes de integracao com socket ou thread: o PIT roda

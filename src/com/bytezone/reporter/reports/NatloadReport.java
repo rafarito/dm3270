@@ -2,7 +2,6 @@ package com.bytezone.reporter.reports;
 
 import java.util.List;
 
-import com.bytezone.reporter.file.ReportScore;
 import com.bytezone.reporter.record.Record;
 import com.bytezone.reporter.text.TextMaker;
 
@@ -20,11 +19,11 @@ public class NatloadReport extends DefaultReportMaker
 
   // ---------------------------------------------------------------------------------//
   @Override
-  public void createPages (ReportScore reportScore)
+  public void createPages (ReportContext context)
   // ---------------------------------------------------------------------------------//
   {
-    List<Page> pages = reportScore.getPages ();
-    List<Record> records = reportScore.recordMaker.getRecords ();
+    List<Page> pages = context.getPages ();
+    List<Record> records = context.getRecordMaker ().getRecords ();
 
     pages.clear ();
 
@@ -71,10 +70,10 @@ public class NatloadReport extends DefaultReportMaker
 
   // ---------------------------------------------------------------------------------//
   @Override
-  public String getFormattedRecord (ReportScore reportScore, Record record)
+  public String getFormattedRecord (ReportContext context, Record record)
   // ---------------------------------------------------------------------------------//
   {
-    TextMaker textMaker = reportScore.textMaker;
+    TextMaker textMaker = context.getTextMaker ();
 
     if (record.buffer[record.offset] == (byte) 0xFF
         || record.buffer[record.offset + 1] == (byte) 0xFF)
@@ -102,6 +101,16 @@ public class NatloadReport extends DefaultReportMaker
     return String.format ("%02X%02X %s", record.buffer[record.offset] & 0xFF,
         record.buffer[record.offset + 1] & 0xFF,
         textMaker.getText (record.buffer, record.offset + 2, length - 2)).trim ();
+  }
+
+  // Mantem literal legado exibido quando um registro e dividido entre paginas.
+  // ---------------------------------------------------------------------------------//
+  @Override
+  public String getFormattedRecord (ReportContext context, Record record, int offset,
+      int length)
+  // ---------------------------------------------------------------------------------//
+  {
+    return "Not possible";
   }
 
   // ---------------------------------------------------------------------------------//

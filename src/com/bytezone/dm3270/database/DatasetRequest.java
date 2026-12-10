@@ -1,14 +1,16 @@
 package com.bytezone.dm3270.database;
 
+import com.bytezone.dm3270.datasets.Dataset;
+
 import java.util.List;
 
 // -----------------------------------------------------------------------------------//
 public class DatasetRequest extends DatabaseRequest
 // -----------------------------------------------------------------------------------//
 {
-  public Dataset dataset;
-  public String datasetName;
-  public List<Dataset> datasets;
+  private Dataset dataset;
+  private final String datasetName;
+  private List<Dataset> datasets;
 
   // ---------------------------------------------------------------------------------//
   public DatasetRequest (Initiator initiator, Command command, String datasetName)
@@ -27,6 +29,41 @@ public class DatasetRequest extends DatabaseRequest
 
     this.dataset = dataset;
     this.datasetName = dataset.getName ();
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public Dataset getDataset ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return dataset;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void setDataset (Dataset dataset)
+  // ---------------------------------------------------------------------------------//
+  {
+    this.dataset = dataset;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public String getDatasetName ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return datasetName;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public List<Dataset> getDatasets ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return datasets;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void setDatasets (List<Dataset> datasets)
+  // ---------------------------------------------------------------------------------//
+  {
+    this.datasets = datasets;
   }
 
   // ---------------------------------------------------------------------------------//

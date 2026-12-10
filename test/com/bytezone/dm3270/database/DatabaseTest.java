@@ -1,5 +1,8 @@
 package com.bytezone.dm3270.database;
 
+import com.bytezone.dm3270.datasets.Dataset;
+import com.bytezone.dm3270.datasets.Member;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -9,6 +12,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -264,7 +276,7 @@ class DatabaseTest
       Member member = new Member (dataset, "IEFBR14");
 
       assertEquals ("IEFBR14", member.getName ());
-      assertSame (dataset, member.dataset);
+      assertSame (dataset, member.getDataset ());
       assertTrue (member.toString ().startsWith ("IEFBR14"));
     }
 
@@ -527,8 +539,8 @@ class DatabaseTest
     void describesDatabaseRequest ()
     {
       DatabaseRequest request = new DatabaseRequest (initiator, Command.OPEN);
-      request.databaseName = "teste.db";
-      request.result = Result.SUCCESS;
+      request.setDatabaseName ("teste.db");
+      request.setResult (Result.SUCCESS);
 
       String report = request.toString ();
 
@@ -546,8 +558,8 @@ class DatabaseTest
       DatasetRequest request =
           new DatasetRequest (initiator, Command.FIND, "MEU.DATASET");
 
-      assertEquals ("MEU.DATASET", request.datasetName);
-      assertNull (request.dataset);
+      assertEquals ("MEU.DATASET", request.getDatasetName ());
+      assertNull (request.getDataset ());
       assertTrue (request.toString ().contains ("Dataset ....... MEU.DATASET"));
     }
 
@@ -559,8 +571,8 @@ class DatabaseTest
 
       DatasetRequest request = new DatasetRequest (initiator, Command.ADD, dataset);
 
-      assertEquals ("MEU.DATASET", request.datasetName);
-      assertSame (dataset, request.dataset);
+      assertEquals ("MEU.DATASET", request.getDatasetName ());
+      assertSame (dataset, request.getDataset ());
     }
 
     @Test
@@ -572,9 +584,9 @@ class DatabaseTest
 
       MemberRequest request = new MemberRequest (initiator, Command.ADD, member);
 
-      assertEquals ("SYS1.PROCLIB", request.datasetName);
-      assertEquals ("IEFBR14", request.memberName);
-      assertSame (member, request.member);
+      assertEquals ("SYS1.PROCLIB", request.getDatasetName ());
+      assertEquals ("IEFBR14", request.getMemberName ());
+      assertSame (member, request.getMember ());
 
       String report = request.toString ();
 
@@ -591,9 +603,9 @@ class DatabaseTest
       MemberRequest request =
           new MemberRequest (initiator, Command.FIND, dataset, "IEFBR14");
 
-      assertSame (dataset, request.dataset);
-      assertNull (request.member);
-      assertEquals ("IEFBR14", request.memberName);
+      assertSame (dataset, request.getDataset ());
+      assertNull (request.getMember ());
+      assertEquals ("IEFBR14", request.getMemberName ());
     }
 
     @Test
@@ -602,6 +614,25 @@ class DatabaseTest
     {
       assertEquals (10, Command.values ().length);
       assertEquals (2, Result.values ().length);
+    }
+
+    // Ignora membros sinteticos injetados pelo JaCoCo ($jacocoInit).
+    @ParameterizedTest
+    @ValueSource (classes = { DatabaseRequest.class, DatasetRequest.class,
+                              MemberRequest.class })
+    @DisplayName ("a resposta do worker nao e escrita de fora do pacote")
+    void responseIsWrittenOnlyInsideThePackage (Class<?> type)
+    {
+      for (Field field : type.getDeclaredFields ())
+        if (!field.isSynthetic () && Modifier.isPublic (field.getModifiers ()))
+          assertTrue (Modifier.isFinal (field.getModifiers ()),
+                      type.getSimpleName () + "." + field.getName ());
+
+      for (Method method : type.getDeclaredMethods ())
+        if (!method.isSynthetic () && Modifier.isPublic (method.getModifiers ()))
+          assertFalse (method.getName ().startsWith ("set")
+                           || method.getName ().startsWith ("mark"),
+                       type.getSimpleName () + "." + method.getName ());
     }
   }
 
@@ -657,16 +688,16 @@ class DatabaseTest
     private DatabaseRequest wire (DatabaseRequest request, Initiator initiator)
     {
       if (request instanceof DatasetRequest datasetRequest)
-        return datasetRequest.dataset != null
-            ? new DatasetRequest (initiator, request.command, datasetRequest.dataset)
+        return datasetRequest.getDataset () != null
+            ? new DatasetRequest (initiator, request.command, datasetRequest.getDataset ())
             : new DatasetRequest (initiator, request.command,
-                                  datasetRequest.datasetName);
+                                  datasetRequest.getDatasetName ());
 
       if (request instanceof MemberRequest memberRequest)
-        return memberRequest.member != null
-            ? new MemberRequest (initiator, request.command, memberRequest.member)
-            : new MemberRequest (initiator, request.command, memberRequest.dataset,
-                                 memberRequest.memberName);
+        return memberRequest.getMember () != null
+            ? new MemberRequest (initiator, request.command, memberRequest.getMember ())
+            : new MemberRequest (initiator, request.command, memberRequest.getDataset (),
+                                 memberRequest.getMemberName ());
 
       return new DatabaseRequest (initiator, request.command);
     }
@@ -694,8 +725,8 @@ class DatabaseTest
     {
       DatabaseRequest request = open ();
 
-      assertEquals (Result.SUCCESS, request.result);
-      assertEquals ("teste.db", request.databaseName);
+      assertEquals (Result.SUCCESS, request.getResult ());
+      assertEquals ("teste.db", request.getDatabaseName ());
     }
 
     @Test
@@ -705,7 +736,7 @@ class DatabaseTest
     {
       open ();
 
-      assertEquals (Result.SUCCESS, open ().result);
+      assertEquals (Result.SUCCESS, open ().getResult ());
     }
 
     @Test
@@ -717,14 +748,14 @@ class DatabaseTest
       execute (new DatasetRequest (null, Command.ADD, sampleDataset ("MEU.DATASET")));
 
       assertEquals (Result.SUCCESS,
-                    execute (new DatabaseRequest (null, Command.CREATE)).result);
+                    execute (new DatabaseRequest (null, Command.CREATE)).getResult ());
 
       // depois do CREATE o dataset ja nao esta la
       DatasetRequest find =
           (DatasetRequest) execute (new DatasetRequest (null, Command.FIND,
                                                        "MEU.DATASET"));
 
-      assertEquals (Result.FAILURE, find.result);
+      assertEquals (Result.FAILURE, find.getResult ());
     }
 
     @Test
@@ -735,7 +766,7 @@ class DatabaseTest
       open ();
 
       assertEquals (Result.SUCCESS,
-                    execute (new DatabaseRequest (null, Command.DROP)).result);
+                    execute (new DatabaseRequest (null, Command.DROP)).getResult ());
     }
 
     @Test
@@ -747,10 +778,10 @@ class DatabaseTest
 
       assertEquals (Result.SUCCESS,
                     execute (new DatasetRequest (null, Command.ADD,
-                                                 sampleDataset ("MEU.DATASET"))).result);
+                                                 sampleDataset ("MEU.DATASET"))).getResult ());
       assertEquals (Result.FAILURE,
                     execute (new DatasetRequest (null, Command.ADD,
-                                                 sampleDataset ("MEU.DATASET"))).result);
+                                                 sampleDataset ("MEU.DATASET"))).getResult ());
     }
 
     @Test
@@ -765,12 +796,12 @@ class DatabaseTest
           (DatasetRequest) execute (new DatasetRequest (null, Command.FIND,
                                                        "MEU.DATASET"));
 
-      assertEquals (Result.SUCCESS, found.result);
-      assertNotNull (found.dataset);
-      assertEquals ("MEU.DATASET", found.dataset.getName ());
-      assertTrue (found.dataset.isPartitioned ());
-      assertTrue (found.dataset.toString ().contains ("FUSR01"),
-                  found.dataset.toString ());
+      assertEquals (Result.SUCCESS, found.getResult ());
+      assertNotNull (found.getDataset ());
+      assertEquals ("MEU.DATASET", found.getDataset ().getName ());
+      assertTrue (found.getDataset ().isPartitioned ());
+      assertTrue (found.getDataset ().toString ().contains ("FUSR01"),
+                  found.getDataset ().toString ());
     }
 
     @Test
@@ -782,7 +813,7 @@ class DatabaseTest
 
       assertEquals (Result.FAILURE,
                     execute (new DatasetRequest (null, Command.FIND, "NAO.EXISTE"))
-                        .result);
+                        .getResult ());
     }
 
     @Test
@@ -794,10 +825,10 @@ class DatabaseTest
 
       assertEquals (Result.SUCCESS,
                     execute (new DatasetRequest (null, Command.UPDATE,
-                                                 sampleDataset ("NOVO.DATASET"))).result);
+                                                 sampleDataset ("NOVO.DATASET"))).getResult ());
       assertEquals (Result.SUCCESS,
                     execute (new DatasetRequest (null, Command.FIND, "NOVO.DATASET"))
-                        .result);
+                        .getResult ());
     }
 
     @Test
@@ -809,14 +840,14 @@ class DatabaseTest
 
       assertEquals (Result.FAILURE,
                     execute (new DatasetRequest (null, Command.MODIFY,
-                                                 sampleDataset ("NAO.EXISTE"))).result);
+                                                 sampleDataset ("NAO.EXISTE"))).getResult ());
 
       execute (new DatasetRequest (null, Command.ADD, sampleDataset ("MEU.DATASET")));
       Dataset changed = sampleDataset ("MEU.DATASET");
       changed.setSpace (99, 9, 9, 99);
 
       assertEquals (Result.SUCCESS,
-                    execute (new DatasetRequest (null, Command.MODIFY, changed)).result);
+                    execute (new DatasetRequest (null, Command.MODIFY, changed)).getResult ());
     }
 
     @Test
@@ -829,10 +860,10 @@ class DatabaseTest
 
       assertEquals (Result.SUCCESS,
                     execute (new DatasetRequest (null, Command.DELETE, "MEU.DATASET"))
-                        .result);
+                        .getResult ());
       assertEquals (Result.FAILURE,
                     execute (new DatasetRequest (null, Command.DELETE, "MEU.DATASET"))
-                        .result);
+                        .getResult ());
     }
 
     @Test
@@ -847,9 +878,9 @@ class DatabaseTest
       DatasetRequest list =
           (DatasetRequest) execute (new DatasetRequest (null, Command.LIST, "*"));
 
-      assertEquals (Result.SUCCESS, list.result);
-      assertNotNull (list.datasets);
-      assertEquals (2, list.datasets.size ());
+      assertEquals (Result.SUCCESS, list.getResult ());
+      assertNotNull (list.getDatasets ());
+      assertEquals (2, list.getDatasets ().size ());
     }
 
     @Test
@@ -865,7 +896,7 @@ class DatabaseTest
       DatasetRequest list =
           (DatasetRequest) execute (new DatasetRequest (null, Command.LIST, "USER01*"));
 
-      assertEquals (2, list.datasets.size ());
+      assertEquals (2, list.getDatasets ().size ());
     }
 
     @Test
@@ -888,9 +919,9 @@ class DatabaseTest
           (DatasetRequest) execute (new DatasetRequest (null, Command.LIST,
                                                        "NAO.EXISTE"));
 
-      assertEquals (2, empty.datasets.size ());
-      assertEquals (1, exact.datasets.size ());
-      assertEquals (0, missing.datasets.size ());
+      assertEquals (2, empty.getDatasets ().size ());
+      assertEquals (1, exact.getDatasets ().size ());
+      assertEquals (0, missing.getDatasets ().size ());
     }
 
     @Test
@@ -908,9 +939,9 @@ class DatabaseTest
       member.setDates ("2024/01/15", "2025/06/01 14:30:00");
 
       assertEquals (Result.SUCCESS,
-                    execute (new MemberRequest (null, Command.ADD, member)).result);
+                    execute (new MemberRequest (null, Command.ADD, member)).getResult ());
       assertEquals (Result.FAILURE,
-                    execute (new MemberRequest (null, Command.ADD, member)).result);
+                    execute (new MemberRequest (null, Command.ADD, member)).getResult ());
     }
 
     @Test
@@ -930,9 +961,9 @@ class DatabaseTest
       MemberRequest found =
           (MemberRequest) execute (new MemberRequest (null, Command.FIND, member));
 
-      assertEquals (Result.SUCCESS, found.result);
-      assertNotNull (found.member);
-      assertEquals ("IEFBR14", found.member.getName ());
+      assertEquals (Result.SUCCESS, found.getResult ());
+      assertNotNull (found.getMember ());
+      assertEquals ("IEFBR14", found.getMember ().getName ());
     }
 
     @Test
@@ -948,12 +979,12 @@ class DatabaseTest
       member.setSize (10);
 
       assertEquals (Result.SUCCESS,
-                    execute (new MemberRequest (null, Command.UPDATE, member)).result);
+                    execute (new MemberRequest (null, Command.UPDATE, member)).getResult ());
 
       member.setSize (20);
 
       assertEquals (Result.SUCCESS,
-                    execute (new MemberRequest (null, Command.UPDATE, member)).result);
+                    execute (new MemberRequest (null, Command.UPDATE, member)).getResult ());
     }
 
     @Test
@@ -968,7 +999,7 @@ class DatabaseTest
       Member member = new Member (dataset, "NAO.EXISTE");
 
       assertEquals (Result.FAILURE,
-                    execute (new MemberRequest (null, Command.MODIFY, member)).result);
+                    execute (new MemberRequest (null, Command.MODIFY, member)).getResult ());
     }
 
     @Test
@@ -985,11 +1016,11 @@ class DatabaseTest
       execute (new MemberRequest (null, Command.ADD, member));
 
       assertEquals (Result.SUCCESS,
-                    execute (new MemberRequest (null, Command.DELETE, member)).result);
+                    execute (new MemberRequest (null, Command.DELETE, member)).getResult ());
 
       // o membro saiu do banco, entao um segundo DELETE nao encontra nada
       assertEquals (Result.FAILURE,
-                    execute (new MemberRequest (null, Command.DELETE, member)).result);
+                    execute (new MemberRequest (null, Command.DELETE, member)).getResult ());
     }
 
     @Test
@@ -1009,7 +1040,7 @@ class DatabaseTest
       MemberRequest list =
           (MemberRequest) execute (new MemberRequest (null, Command.LIST, dataset, ""));
 
-      assertEquals (0, list.members.size ());
+      assertEquals (0, list.getMembers ().size ());
     }
 
     @Test
@@ -1031,9 +1062,9 @@ class DatabaseTest
       MemberRequest list =
           (MemberRequest) execute (new MemberRequest (null, Command.LIST, dataset, ""));
 
-      assertEquals (Result.SUCCESS, list.result);
-      assertNotNull (list.members);
-      assertEquals (3, list.members.size ());
+      assertEquals (Result.SUCCESS, list.getResult ());
+      assertNotNull (list.getMembers ());
+      assertEquals (3, list.getMembers ().size ());
     }
 
     @Test
@@ -1053,9 +1084,9 @@ class DatabaseTest
       MemberRequest found =
           (MemberRequest) execute (new MemberRequest (null, Command.FIND, member));
 
-      assertEquals (Result.SUCCESS, found.result);
-      assertNotNull (found.member);
-      assertNull (found.members, "o FIND nao deveria montar a lista");
+      assertEquals (Result.SUCCESS, found.getResult ());
+      assertNotNull (found.getMember ());
+      assertNull (found.getMembers (), "o FIND nao deveria montar a lista");
     }
 
     @Test
@@ -1066,7 +1097,7 @@ class DatabaseTest
       open ();
 
       assertEquals (Result.SUCCESS,
-                    execute (new DatabaseRequest (null, Command.CLOSE)).result);
+                    execute (new DatabaseRequest (null, Command.CLOSE)).getResult ());
 
       thread.join (5000);
 
@@ -1081,7 +1112,346 @@ class DatabaseTest
       open ();
 
       assertEquals (Result.FAILURE,
-                    execute (new DatabaseRequest (null, Command.FIND)).result);
+                    execute (new DatabaseRequest (null, Command.FIND)).getResult ());
+    }
+
+    // Leitura direta por nome de coluna no SQLite evita que trocas simetricas passem em FIND.
+    // -------------------------------------------------------------------------------//
+    private Connection openDatabaseFile () throws SQLException
+    // -------------------------------------------------------------------------------//
+    {
+      String path = Paths
+          .get (System.getProperty ("user.home"), "dm3270", "databases", "teste.db")
+          .toString ();
+
+      return DriverManager.getConnection ("jdbc:sqlite:" + path);
+    }
+
+    @Test
+    @DisplayName ("cada uma das quinze colunas de DATASETS recebe o seu proprio valor")
+    @Timeout (30)
+    void datasetColumnsAreBoundInOrder () throws InterruptedException, SQLException
+    {
+      open ();
+      execute (new DatasetRequest (null, Command.ADD, sampleDataset ("MEU.DATASET")));
+
+      try (Connection connection = openDatabaseFile ();
+          Statement statement = connection.createStatement ();
+          ResultSet rs = statement
+              .executeQuery ("select * from DATASETS where NAME='MEU.DATASET'"))
+      {
+        assertTrue (rs.next (), "o dataset nao chegou ao arquivo do banco");
+
+        assertEquals ("MEU.DATASET", rs.getString ("NAME"));
+        assertEquals ("FUSR01", rs.getString ("VOLUME"));
+        assertEquals ("3390", rs.getString ("DEVICE"));
+        assertEquals ("CATALOG.USER.UCAT", rs.getString ("CATALOG"));
+
+        assertEquals (15, rs.getInt ("TRACKS"));
+        assertEquals (1, rs.getInt ("CYLINDERS"));
+        assertEquals (75, rs.getInt ("PERCENT"));
+        assertEquals (2, rs.getInt ("EXTENTS"));
+
+        assertEquals ("PO", rs.getString ("DSORG"));
+        assertEquals ("FB", rs.getString ("RECFM"));
+        assertEquals (80, rs.getInt ("LRECL"));
+        assertEquals (27920, rs.getInt ("BLKSIZE"));
+
+        // Ordem relativa entre as datas evita depender da conversao de fuso horario do driver.
+        assertNotNull (rs.getDate ("CREATED"));
+        assertTrue (rs.getDate ("CREATED").before (rs.getDate ("REFERRED")),
+                    "CREATED deveria ser a mais antiga das tres");
+        assertTrue (rs.getDate ("REFERRED").before (rs.getDate ("EXPIRES")),
+                    "EXPIRES deveria ser a mais recente das tres");
+      }
+    }
+
+    @Test
+    @DisplayName ("cada uma das dez colunas de MEMBERS recebe o seu proprio valor")
+    @Timeout (30)
+    void memberColumnsAreBoundInOrder () throws InterruptedException, SQLException
+    {
+      open ();
+      Dataset dataset = sampleDataset ("SYS1.PROCLIB");
+      execute (new DatasetRequest (null, Command.ADD, dataset));
+
+      Member member = new Member (dataset, "IEFBR14");
+      member.setSize (120, 100, 20, 1, 5);
+      member.setID ("USER01");
+      member.setDates ("2024/01/15", "2025/06/01 14:30:00");
+      execute (new MemberRequest (null, Command.ADD, member));
+
+      try (Connection connection = openDatabaseFile ();
+          Statement statement = connection.createStatement ();
+          ResultSet rs = statement.executeQuery (
+              "select * from MEMBERS where DATASET='SYS1.PROCLIB' and NAME='IEFBR14'"))
+      {
+        assertTrue (rs.next (), "o membro nao chegou ao arquivo do banco");
+
+        assertEquals ("SYS1.PROCLIB", rs.getString ("DATASET"));
+        assertEquals ("IEFBR14", rs.getString ("NAME"));
+        assertEquals ("USER01", rs.getString ("ID"));
+
+        assertEquals (120, rs.getInt ("SIZE"));
+        assertEquals (100, rs.getInt ("INIT"));
+        assertEquals (20, rs.getInt ("MOD"));
+        assertEquals (1, rs.getInt ("VV"));
+        assertEquals (5, rs.getInt ("MM"));
+
+        assertNotNull (rs.getDate ("CREATED"));
+        assertTrue (rs.getDate ("CREATED").before (rs.getDate ("CHANGED")),
+                    "CREATED deveria ser anterior a CHANGED");
+      }
+    }
+
+    @Test
+    @DisplayName ("o dataset volta do FIND com as quinze colunas intactas")
+    @Timeout (30)
+    void datasetRoundTripsEveryColumn () throws InterruptedException
+    {
+      open ();
+      Dataset original = sampleDataset ("MEU.DATASET");
+      execute (new DatasetRequest (null, Command.ADD, original));
+
+      DatasetRequest found = (DatasetRequest) execute (
+          new DatasetRequest (null, Command.FIND, "MEU.DATASET"));
+
+      assertEquals (original.toString (), found.getDataset ().toString ());
+    }
+
+    @Test
+    @DisplayName ("um dataset sem datas volta sem datas, e nao com o dia de hoje")
+    @Timeout (30)
+    void datasetWithoutDatesRoundTrips () throws InterruptedException
+    {
+      open ();
+      Dataset original = new Dataset ("SEM.DATAS");
+      original.setLocation ("FUSR02", "3380", "CATALOG.OUTRO");
+      original.setSpace (3, 0, 1, 10);
+      original.setDisposition ("PS", "VB", 133, 6233);
+      execute (new DatasetRequest (null, Command.ADD, original));
+
+      DatasetRequest found = (DatasetRequest) execute (
+          new DatasetRequest (null, Command.FIND, "SEM.DATAS"));
+
+      assertEquals (original.toString (), found.getDataset ().toString ());
+    }
+
+    @Test
+    @DisplayName ("gravar um membro marca como particionado o dataset que ja existia")
+    @Timeout (30)
+    void insertingMemberMarksExistingDatasetPartitioned ()
+        throws InterruptedException, SQLException
+    {
+      open ();
+      Dataset dataset = new Dataset ("SEM.DSORG");
+      dataset.setSpace (1, 0, 1, 5);
+      execute (new DatasetRequest (null, Command.ADD, dataset));
+
+      execute (new MemberRequest (null, Command.ADD, new Member (dataset, "UM")));
+
+      try (Connection connection = openDatabaseFile ();
+          Statement statement = connection.createStatement ();
+          ResultSet rs = statement
+              .executeQuery ("select DSORG from DATASETS where NAME='SEM.DSORG'"))
+      {
+        assertTrue (rs.next ());
+        assertEquals ("PO", rs.getString ("DSORG"));
+      }
+    }
+
+    @Test
+    @DisplayName ("gravar um membro cria como particionado o dataset que faltava")
+    @Timeout (30)
+    void insertingMemberCreatesMissingDatasetPartitioned ()
+        throws InterruptedException, SQLException
+    {
+      open ();
+
+      Member member = new Member (new Dataset ("NUNCA.VISTO"), "UM");
+      assertEquals (Result.SUCCESS,
+                    execute (new MemberRequest (null, Command.ADD, member)).getResult ());
+
+      try (Connection connection = openDatabaseFile ();
+          Statement statement = connection.createStatement ();
+          ResultSet rs = statement
+              .executeQuery ("select DSORG from DATASETS where NAME='NUNCA.VISTO'"))
+      {
+        assertTrue (rs.next (), "o dataset deveria ter sido criado junto com o membro");
+        assertEquals ("PO", rs.getString ("DSORG"));
+      }
+    }
+
+    // Sem datas para evitar divergencia de getTime() apos round-trip SQLite em differsFrom.
+    private Dataset datasetWithoutDates (String name)
+    {
+      Dataset dataset = new Dataset (name);
+      dataset.setLocation ("FUSR01", "3390", "CATALOG.USER.UCAT");
+      dataset.setSpace (15, 1, 2, 75);
+      dataset.setDisposition ("PO", "FB", 80, 27920);
+
+      return dataset;
+    }
+
+    @Test
+    @DisplayName ("um UPDATE que muda alguma coisa marca databaseUpdated")
+    @Timeout (30)
+    void updateMarksTheDatabaseAsWritten () throws InterruptedException
+    {
+      open ();
+      execute (new DatasetRequest (null, Command.ADD, datasetWithoutDates ("MEU.DATASET")));
+
+      Dataset changed = datasetWithoutDates ("MEU.DATASET");
+      changed.setSpace (99, 9, 9, 99);
+
+      DatabaseRequest done =
+          execute (new DatasetRequest (null, Command.UPDATE, changed));
+
+      assertEquals (Result.SUCCESS, done.getResult ());
+      assertTrue (done.isDatabaseUpdated (), "o espaco mudou, entao houve escrita");
+    }
+
+    @Test
+    @DisplayName ("um UPDATE identico devolve SUCCESS e nao marca databaseUpdated")
+    @Timeout (30)
+    void anIdenticalUpdateDoesNotWrite () throws InterruptedException
+    {
+      open ();
+      execute (new DatasetRequest (null, Command.ADD, datasetWithoutDates ("MEU.DATASET")));
+
+      DatabaseRequest done = execute (
+          new DatasetRequest (null, Command.UPDATE, datasetWithoutDates ("MEU.DATASET")));
+
+      assertEquals (Result.SUCCESS, done.getResult (), "nada a fazer tambem e sucesso");
+      assertFalse (done.isDatabaseUpdated (),
+                   "differsFrom devolveu false: updateDataset sai antes de escrever");
+    }
+
+    @Test
+    @DisplayName ("MODIFY funde no que ja estava, e nao substitui")
+    @Timeout (30)
+    void modifyMergesInsteadOfReplacing () throws InterruptedException, SQLException
+    {
+      open ();
+      execute (new DatasetRequest (null, Command.ADD, sampleDataset ("MEU.DATASET")));
+
+      Dataset partial = new Dataset ("MEU.DATASET");
+      partial.setSpace (99, 9, 9, 99);
+
+      assertEquals (Result.SUCCESS,
+                    execute (new DatasetRequest (null, Command.MODIFY, partial)).getResult ());
+
+      try (Connection connection = openDatabaseFile ();
+          Statement statement = connection.createStatement ();
+          ResultSet rs = statement
+              .executeQuery ("select * from DATASETS where NAME='MEU.DATASET'"))
+      {
+        assertTrue (rs.next ());
+
+        assertEquals (99, rs.getInt ("TRACKS"), "o que veio na requisicao");
+        assertEquals (9, rs.getInt ("EXTENTS"));
+
+        assertEquals ("FUSR01", rs.getString ("VOLUME"), "o que ja estava sobrevive");
+        assertEquals ("CATALOG.USER.UCAT", rs.getString ("CATALOG"));
+        assertEquals ("PO", rs.getString ("DSORG"));
+        assertEquals (27920, rs.getInt ("BLKSIZE"));
+      }
+    }
+
+    @Test
+    @DisplayName ("MODIFY de membro tambem funde")
+    @Timeout (30)
+    void modifyMergesTheMemberToo () throws InterruptedException, SQLException
+    {
+      open ();
+      Dataset dataset = sampleDataset ("SYS1.PROCLIB");
+      execute (new DatasetRequest (null, Command.ADD, dataset));
+
+      Member member = new Member (dataset, "IEFBR14");
+      member.setSize (120, 100, 20, 1, 5);
+      member.setID ("USER01");
+      execute (new MemberRequest (null, Command.ADD, member));
+
+      Member partial = new Member (dataset, "IEFBR14");
+      partial.setSize (999);
+
+      assertEquals (Result.SUCCESS,
+                    execute (new MemberRequest (null, Command.MODIFY, partial)).getResult ());
+
+      try (Connection connection = openDatabaseFile ();
+          Statement statement = connection.createStatement ();
+          ResultSet rs = statement.executeQuery (
+              "select * from MEMBERS where DATASET='SYS1.PROCLIB' and NAME='IEFBR14'"))
+      {
+        assertTrue (rs.next ());
+
+        assertEquals (999, rs.getInt ("SIZE"), "o que veio na requisicao");
+
+        assertEquals (100, rs.getInt ("INIT"), "o que ja estava sobrevive");
+        assertEquals (20, rs.getInt ("MOD"));
+        assertEquals ("USER01", rs.getString ("ID"));
+      }
+    }
+
+    @Test
+    @DisplayName ("apagar um dataset apaga os membros dele junto")
+    @Timeout (30)
+    void deletingADatasetDeletesItsMembers () throws InterruptedException, SQLException
+    {
+      open ();
+      Dataset dataset = sampleDataset ("SYS1.PROCLIB");
+      execute (new DatasetRequest (null, Command.ADD, dataset));
+
+      Member member = new Member (dataset, "IEFBR14");
+      member.setSize (120, 100, 20, 1, 5);
+      execute (new MemberRequest (null, Command.ADD, member));
+
+      assertEquals (Result.SUCCESS,
+                    execute (new DatasetRequest (null, Command.DELETE, "SYS1.PROCLIB"))
+                        .getResult ());
+
+      try (Connection connection = openDatabaseFile ();
+          Statement statement = connection.createStatement ();
+          ResultSet rs = statement.executeQuery (
+              "select count(*) from MEMBERS where DATASET='SYS1.PROCLIB'"))
+      {
+        assertTrue (rs.next ());
+        assertEquals (0, rs.getInt (1), "os membros deveriam ter ido junto");
+      }
+    }
+
+    @Test
+    @DisplayName ("listar membros de um dataset que nao existe falha")
+    @Timeout (30)
+    void listingMembersOfAMissingDatasetFails () throws InterruptedException
+    {
+      open ();
+
+      assertEquals (Result.FAILURE,
+                    execute (new MemberRequest (null, Command.LIST,
+                                                new Dataset ("NAO.EXISTE"), "*")).getResult ());
+    }
+
+    // Fixa bug legado em createMemberList: gera um segundo where (inalcancavel pela aplicacao).
+    @Test
+    @DisplayName ("um curinga no meio do nome do membro monta SQL invalido e falha")
+    @Timeout (30)
+    void aWildcardInsideTheMemberNameBuildsInvalidSql () throws InterruptedException
+    {
+      open ();
+      Dataset dataset = sampleDataset ("SYS1.PROCLIB");
+      execute (new DatasetRequest (null, Command.ADD, dataset));
+
+      Member member = new Member (dataset, "IEFBR14");
+      member.setSize (120, 100, 20, 1, 5);
+      execute (new MemberRequest (null, Command.ADD, member));
+
+      assertEquals (Result.SUCCESS,
+                    execute (new MemberRequest (null, Command.LIST, dataset, "*")).getResult ());
+
+      assertEquals (Result.FAILURE,
+                    execute (new MemberRequest (null, Command.LIST, dataset, "IEF*")).getResult (),
+                    "dois where na mesma query");
     }
   }
 

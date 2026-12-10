@@ -3,14 +3,15 @@ package com.bytezone.dm3270.application;
 import java.io.File;
 
 import com.bytezone.dm3270.display.Screen;
+import com.bytezone.dm3270.runtime.TerminalFunction;
 import com.bytezone.dm3270.session.Session;
-import com.bytezone.dm3270.session.SessionTable;
 import com.bytezone.dm3270.streams.SpyServer;
 import com.bytezone.dm3270.streams.TelnetState;
 import com.bytezone.dm3270.utilities.Site;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.scene.control.Button;
@@ -37,14 +38,23 @@ public class SpyPane extends BorderPane
     this.telnetState = telnetState;
 
     SessionTable sessionTable = new SessionTable ();
-    Session session = new Session (telnetState);
+    Session session = new Session (TerminalFunction.SPY);
 
-    spyServer = new SpyServer (serverSite, clientSite.getPort (), session, telnetState);
+    // antes de o SpyServer existir, para que nenhum registro escape da tabela
+    SessionRows sessionRows = new SessionRows ();
+    session.addRecordListener (sessionRows);
+
+    spyServer = new SpyServer (serverSite, clientSite.getPort (), session, telnetState,
+        Platform::runLater);
     spyServer.setScreen (screen);
 
-    final Label label = session.getHeaderLabel ();
+    final Label label = new Label ();
     label.setFont (new Font ("Arial", 20));
     label.setPadding (new Insets (10, 10, 10, 10));         // trbl
+
+    // Le getHeaderText() dentro do runLater na thread JavaFX.
+    session.addHeaderListener (
+        () -> Platform.runLater ( () -> label.setText (session.getHeaderText ())));
 
     CommandPane commandPane =
         new CommandPane (sessionTable, CommandPane.ProcessInstruction.DontProcess);
@@ -75,7 +85,7 @@ public class SpyPane extends BorderPane
                  clientSite.getPort (), serverSite.getURL (), serverSite.getPort ());
 
     sessionTable.setPlaceholder (new Label (message));
-    sessionTable.setItems (session.getDataRecords ());
+    sessionTable.setItems (sessionRows.getRows ());
 
     btnSave.setOnAction ( (e) ->
     {

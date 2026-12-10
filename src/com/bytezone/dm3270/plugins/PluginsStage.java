@@ -1,35 +1,24 @@
 package com.bytezone.dm3270.plugins;
 
-import java.io.File;
-import java.io.IOException;
 import java.io.UnsupportedEncodingException;
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
 import java.util.prefs.Preferences;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.bytezone.dm3270.application.ConsolePane;
+import com.bytezone.dm3270.screen.AidSender;
 import com.bytezone.dm3270.commands.AIDCommand;
-import com.bytezone.dm3270.display.Cursor;
-import com.bytezone.dm3270.display.Field;
-import com.bytezone.dm3270.display.FieldManager;
-import com.bytezone.dm3270.display.Screen;
-import com.bytezone.dm3270.display.ScreenDimensions;
+import com.bytezone.dm3270.screen.Cursor;
+import com.bytezone.dm3270.screen.Field;
+import com.bytezone.dm3270.screen.ScreenDimensions;
 import com.bytezone.dm3270.utilities.PreferencesStage;
-import com.bytezone.dm3270.utilities.Site;
 
 import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
@@ -66,20 +55,27 @@ public class PluginsStage extends PreferencesStage
   private final MenuItem editMenuItem = new MenuItem ("Plugin Manager...");
   private int requestMenus;
   private int baseMenuSize;
-  private Screen screen;
+  private PluginHost screen;
   private ScreenDimensions screenDimensions;
   private int sequence;
-  private ConsolePane consolePane;
-  private URLClassLoader pluginClassLoader;
+  private AidSender consolePane;
+  private final PluginJars pluginJars;
 
   // ---------------------------------------------------------------------------------//
   public PluginsStage (Preferences prefs)
   // ---------------------------------------------------------------------------------//
   {
+    this (prefs, Paths.get (PLUGINS_DIR).toAbsolutePath ());
+  }
+
+  // ---------------------------------------------------------------------------------//
+  PluginsStage (Preferences prefs, Path pluginsDirectory)
+  // ---------------------------------------------------------------------------------//
+  {
     super (prefs);
+    pluginJars = new PluginJars (pluginsDirectory);
     setTitle ("Plugin Manager");
 
-    buildPluginClassLoader ();
     readPrefs ();
     autoRegisterDiscoveredPlugins ();
     savePrefs ();
@@ -137,7 +133,7 @@ public class PluginsStage extends PreferencesStage
   }
 
   // ---------------------------------------------------------------------------------//
-  public void setScreen (Screen screen)
+  public void setScreen (PluginHost screen)
   // ---------------------------------------------------------------------------------//
   {
     this.screen = screen;
@@ -145,7 +141,7 @@ public class PluginsStage extends PreferencesStage
   }
 
   // ---------------------------------------------------------------------------------//
-  public void setConsolePane (ConsolePane consolePane)
+  public void setConsolePane (AidSender consolePane)
   // ---------------------------------------------------------------------------------//
   {
     this.consolePane = consolePane;
@@ -156,19 +152,26 @@ public class PluginsStage extends PreferencesStage
   // ---------------------------------------------------------------------------------//
   {
     for (PluginEntry pluginEntry : plugins)
-      if (pluginEntry.isActivated)
-      {
-        Plugin plugin = pluginEntry.plugin;
-        if (plugin != null && plugin.doesAuto ())
-          try
-          {
-            plugin.processAuto (data);
-          }
-          catch (Exception e)
-          {
-            logger.error ("Error processing auto", e);
-          }
-      }
+      if (pluginEntry.isActivated && pluginEntry.plugin != null)
+        dispatchAuto (pluginEntry.plugin, data);
+  }
+
+  // Consulta doesAuto() dinamicamente a cada chamada; Error escapa intencionalmente.
+  // ---------------------------------------------------------------------------------//
+  private void dispatchAuto (AutoPlugin plugin, PluginData data)
+  // ---------------------------------------------------------------------------------//
+  {
+    if (!plugin.doesAuto ())
+      return;
+
+    try
+    {
+      plugin.processAuto (data);
+    }
+    catch (Exception e)
+    {
+      logger.error ("Error processing auto", e);
+    }
   }
 
   // ---------------------------------------------------------------------------------//
@@ -186,10 +189,10 @@ public class PluginsStage extends PreferencesStage
   }
 
   // ---------------------------------------------------------------------------------//
-  public Menu getMenu (Site site)
+  public Menu getMenu ()
   // ---------------------------------------------------------------------------------//
   {
-    setMenu (site);
+    setMenu ();
     return menu;
   }
 
@@ -208,7 +211,7 @@ public class PluginsStage extends PreferencesStage
   }
 
   // ---------------------------------------------------------------------------------//
-  private void setMenu (Site site)
+  private void setMenu ()
   // ---------------------------------------------------------------------------------//
   {
     menu = new Menu ("Plugins");
@@ -313,7 +316,7 @@ public class PluginsStage extends PreferencesStage
   // Process plugins
   // ---------------------------------------------------------------------------------//
 
-  // called from WriteCommand.process() after unlocking keyboard
+  // Called from Screen.processPluginAuto() via HostWriteCompletion after keyboard unlock;
   // will eventually be called before unlocking the keyboard
   // ---------------------------------------------------------------------------------//
   public AIDCommand processPluginAuto ()
@@ -321,7 +324,6 @@ public class PluginsStage extends PreferencesStage
   {
     assert !screen.isKeyboardLocked ();
 
-    FieldManager fieldManager = screen.getFieldManager ();
     Cursor cursor = screen.getScreenCursor ();
 
     if (activePlugins () > 0)
@@ -330,13 +332,8 @@ public class PluginsStage extends PreferencesStage
       ScreenLocation screenLocation =
           new ScreenLocation (cursorPosition / screenDimensions.columns,
               cursorPosition % screenDimensions.columns);
-      PluginData pluginData = fieldManager.getPluginScreen (sequence++, screenLocation);
-
-      if (false)
-      {
-        logger.debug ("--------------------------------------------");
-        logger.debug ("{}", pluginData);
-      }
+      PluginData pluginData =
+          PluginFields.toPluginData (sequence++, screenLocation, screen.getFields ());
 
       processAll (pluginData);
       AIDCommand command = processReply (pluginData);
@@ -355,15 +352,15 @@ public class PluginsStage extends PreferencesStage
   {
     assert consolePane != null;
 
-    FieldManager fieldManager = screen.getFieldManager ();
     Cursor cursor = screen.getScreenCursor ();
 
     int cursorPosition = cursor.getLocation ();
     ScreenLocation screenLocation =
         new ScreenLocation (cursorPosition / screenDimensions.columns,
             cursorPosition % screenDimensions.columns);
-    PluginData pluginData = fieldManager.getPluginScreen (sequence++, screenLocation);
-    plugin.processRequest (pluginData);
+    PluginData pluginData =
+        PluginFields.toPluginData (sequence++, screenLocation, screen.getFields ());
+    dispatchRequest (plugin, pluginData);
     AIDCommand command = processReply (pluginData);
     if (command != null)
     {
@@ -372,11 +369,30 @@ public class PluginsStage extends PreferencesStage
     }
   }
 
+  // Sem guarda de doesRequest() nem try/catch por compatibilidade com o comportamento legado;
+  // processPluginRequest(Plugin) mantem o parametro Plugin pelo descritor binario.
+  // ---------------------------------------------------------------------------------//
+  private static void dispatchRequest (RequestPlugin plugin, PluginData data)
+  // ---------------------------------------------------------------------------------//
+  {
+    plugin.processRequest (data);
+  }
+
+  // Chamado antes de doesRequest(), permitindo ao plugin configurar capacidades em activate().
+  // ---------------------------------------------------------------------------------//
+  private static void setActive (Activatable plugin, boolean activate)
+  // ---------------------------------------------------------------------------------//
+  {
+    if (activate)
+      plugin.activate ();
+    else
+      plugin.deactivate ();
+  }
+
   // ---------------------------------------------------------------------------------//
   private AIDCommand processReply (PluginData data)
   // ---------------------------------------------------------------------------------//
   {
-    FieldManager fieldManager = screen.getFieldManager ();
     Cursor cursor = screen.getScreenCursor ();
 
     int currentLocation = cursor.getLocation ();
@@ -387,9 +403,7 @@ public class PluginsStage extends PreferencesStage
 
     for (PluginField screenField : data.changedFields)
     {
-      Optional<Field> optField = fieldManager.getFieldAt (screenField.location.location);
-      //      Field field = fieldManager.getFieldAt (screenField.location.location);   // first display location
-      //      assert field != null;
+      Optional<Field> optField = screen.getFieldAt (screenField.location.location);
       assert optField.isPresent ();
       Field field = optField.get ();
       if (field != null)    // should be impossible
@@ -476,10 +490,7 @@ public class PluginsStage extends PreferencesStage
 
     public void select (boolean activate)
     {
-      if (activate)
-        plugin.activate ();
-      else
-        plugin.deactivate ();
+      setActive (plugin, activate);
 
       if (requestMenuItem == null && plugin.doesRequest ())
       {
@@ -503,20 +514,8 @@ public class PluginsStage extends PreferencesStage
       {
         try
         {
-          // Try the plugin classloader first (JARs in plugins/ folder),
-          // then fall back to the default application classloader.
-          Class<?> c = null;
-          if (pluginClassLoader != null)
-          {
-            try
-            {
-              c = pluginClassLoader.loadClass (candidate);
-            }
-            catch (ClassNotFoundException ignored)
-            {
-              // Not found in external JARs, will try app classloader below.
-            }
-          }
+          // Try the plugin's owning JAR loader first, then fall back to the app classloader.
+          Class<?> c = pluginJars.loadFromOwningJar (candidate);
           if (c == null)
             c = Class.forName (candidate);
 
@@ -581,122 +580,10 @@ public class PluginsStage extends PreferencesStage
   }
 
   // ---------------------------------------------------------------------------------//
-  // Plugin ClassLoader — loads JARs from the plugins/ directory
-  // ---------------------------------------------------------------------------------//
-
-  // ---------------------------------------------------------------------------------//
-  private void buildPluginClassLoader ()
-  // ---------------------------------------------------------------------------------//
-  {
-    Path pluginsPath = Paths.get (PLUGINS_DIR).toAbsolutePath ();
-
-    if (!Files.isDirectory (pluginsPath))
-    {
-      try
-      {
-        Files.createDirectories (pluginsPath);
-        logger.info ("Created plugins directory: {}", pluginsPath);
-      }
-      catch (IOException e)
-      {
-        logger.error ("Could not create plugins directory", e);
-        return;
-      }
-    }
-
-    File[] jarFiles = pluginsPath.toFile ().listFiles (
-        (dir, name) -> name.toLowerCase ().endsWith (".jar"));
-
-    if (jarFiles == null || jarFiles.length == 0)
-    {
-      logger.info ("No plugin JARs found in: {}", pluginsPath);
-      return;
-    }
-
-    try
-    {
-      URL[] urls = new URL[jarFiles.length];
-      for (int i = 0; i < jarFiles.length; i++)
-      {
-        urls[i] = jarFiles[i].toURI ().toURL ();
-        logger.info ("Loaded plugin JAR: {}", jarFiles[i].getName ());
-      }
-      pluginClassLoader = new URLClassLoader (urls, getClass ().getClassLoader ());
-    }
-    catch (IOException e)
-    {
-      logger.error ("Error loading plugin JARs", e);
-    }
-  }
-
-  // ---------------------------------------------------------------------------------//
-  // Auto-discovery — scans JARs for classes implementing Plugin
-  // ---------------------------------------------------------------------------------//
-
-  // ---------------------------------------------------------------------------------//
-  private List<String[]> discoverPluginsInJars ()
-  // ---------------------------------------------------------------------------------//
-  {
-    List<String[]> discovered = new ArrayList<> ();
-
-    if (pluginClassLoader == null)
-      return discovered;
-
-    Path pluginsPath = Paths.get (PLUGINS_DIR).toAbsolutePath ();
-    File[] jarFiles = pluginsPath.toFile ().listFiles (
-        (dir, name) -> name.toLowerCase ().endsWith (".jar"));
-
-    if (jarFiles == null)
-      return discovered;
-
-    for (File jarFile : jarFiles)
-    {
-      try (JarFile jar = new JarFile (jarFile))
-      {
-        Enumeration<JarEntry> entries = jar.entries ();
-        while (entries.hasMoreElements ())
-        {
-          JarEntry entry = entries.nextElement ();
-          String entryName = entry.getName ();
-
-          if (!entryName.endsWith (".class") || entryName.contains ("$"))
-            continue;
-
-          String className =
-              entryName.replace ('/', '.').substring (0, entryName.length () - 6);
-
-          try
-          {
-            Class<?> c = pluginClassLoader.loadClass (className);
-            if (Plugin.class.isAssignableFrom (c)
-                && !c.isInterface ()
-                && !java.lang.reflect.Modifier.isAbstract (c.getModifiers ()))
-            {
-              String simpleName = c.getSimpleName ();
-              discovered.add (new String[] { simpleName, className });
-              logger.info ("Discovered plugin: {}", className);
-            }
-          }
-          catch (ClassNotFoundException | LinkageError e)
-          {
-            // class cannot be loaded, skip it
-          }
-        }
-      }
-      catch (IOException e)
-      {
-        logger.error ("Error scanning JAR: {}", jarFile.getName (), e);
-      }
-    }
-
-    return discovered;
-  }
-
-  // ---------------------------------------------------------------------------------//
   private void autoRegisterDiscoveredPlugins ()
   // ---------------------------------------------------------------------------------//
   {
-    List<String[]> discovered = discoverPluginsInJars ();
+    List<String[]> discovered = pluginJars.discover ();
     if (discovered.isEmpty ())
       return;
 
@@ -739,23 +626,13 @@ public class PluginsStage extends PreferencesStage
   public void closeClassLoader ()
   // ---------------------------------------------------------------------------------//
   {
-    if (pluginClassLoader != null)
-    {
-      try
-      {
-        pluginClassLoader.close ();
-      }
-      catch (IOException e)
-      {
-        logger.error ("Error closing class loader", e);
-      }
-    }
+    pluginJars.close ();
   }
 
   // ---------------------------------------------------------------------------------//
   public Path getPluginsDirectory ()
   // ---------------------------------------------------------------------------------//
   {
-    return Paths.get (PLUGINS_DIR).toAbsolutePath ();
+    return pluginJars.getDirectory ();
   }
 }

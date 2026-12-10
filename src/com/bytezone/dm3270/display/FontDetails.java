@@ -1,5 +1,7 @@
 package com.bytezone.dm3270.display;
 
+import com.bytezone.dm3270.screen.FontMetrics;
+
 import javafx.geometry.Bounds;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
@@ -28,6 +30,14 @@ public class FontDetails
     width = (int) (bounds.getWidth () + 0.5);
     ascent = (int) (-bounds.getMinY () + 0.5);
     descent = height - ascent;
+  }
+
+  // Desacopla metricas do Font JavaFX; usa font.getName() (nome resolvido, nao this.name).
+  // ---------------------------------------------------------------------------------//
+  public FontMetrics metrics ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return new FontMetrics (font.getName (), width, height, ascent);
   }
 
   @Override

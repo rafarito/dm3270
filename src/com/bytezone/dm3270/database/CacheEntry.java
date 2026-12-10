@@ -1,5 +1,8 @@
 package com.bytezone.dm3270.database;
 
+import com.bytezone.dm3270.datasets.Dataset;
+import com.bytezone.dm3270.datasets.Member;
+
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -24,14 +27,14 @@ class CacheEntry
     if (members == null)
     {
       members = new TreeMap<String, Member> ();
-      members.put (member.name, member);
+      members.put (member.getName (), member);
       return member;
     }
 
     Member currentMember = members.get (member.getName ());
     if (currentMember == null)
     {
-      members.put (member.name, member);
+      members.put (member.getName (), member);
       return member;
     }
 
@@ -46,7 +49,7 @@ class CacheEntry
     if (members == null)
       members = new TreeMap<String, Member> ();
 
-    members.put (member.name, member);
+    members.put (member.getName (), member);
   }
 
   // ---------------------------------------------------------------------------------//

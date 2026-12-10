@@ -157,10 +157,6 @@ public class ReportData
     assert scores.size () > 0;
     Collections.sort (scores);
     Collections.reverse (scores);
-
-    if (false)
-      for (ReportScore rs : scores)
-        logger.debug ("{}", rs);
   }
 
   // ---------------------------------------------------------------------------------//
@@ -239,6 +235,6 @@ public class ReportData
     if (selectedReportScore == null)
       return false;
 
-    return selectedReportScore.textMaker.toString ().equals ("ASCII");      // fix this
+    return selectedReportScore.getTextMaker ().toString ().equals ("ASCII");      // fix this
   }
 }

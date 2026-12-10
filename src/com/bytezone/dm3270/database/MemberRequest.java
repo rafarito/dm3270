@@ -1,16 +1,19 @@
 package com.bytezone.dm3270.database;
 
+import com.bytezone.dm3270.datasets.Dataset;
+import com.bytezone.dm3270.datasets.Member;
+
 import java.util.List;
 
 // -----------------------------------------------------------------------------------//
 public class MemberRequest extends DatabaseRequest
 // -----------------------------------------------------------------------------------//
 {
-  public Member member;
-  public String memberName;
-  public Dataset dataset;
-  public String datasetName;
-  public List<Member> members;
+  private Member member;
+  private final String memberName;
+  private final Dataset dataset;
+  private final String datasetName;
+  private List<Member> members;
 
   // ---------------------------------------------------------------------------------//
   public MemberRequest (Initiator initiator, Command command, Member member)
@@ -18,7 +21,8 @@ public class MemberRequest extends DatabaseRequest
   {
     super (initiator, command);
     this.member = member;
-    this.datasetName = member.dataset.getName ();
+    this.dataset = null;
+    this.datasetName = member.getDataset ().getName ();
     this.memberName = member.getName ();
   }
 
@@ -31,6 +35,55 @@ public class MemberRequest extends DatabaseRequest
     this.dataset = dataset;
     this.datasetName = dataset.getName ();
     this.memberName = memberName;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public Member getMember ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return member;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void setMember (Member member)
+  // ---------------------------------------------------------------------------------//
+  {
+    this.member = member;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public String getMemberName ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return memberName;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public Dataset getDataset ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return dataset;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public String getDatasetName ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return datasetName;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public List<Member> getMembers ()
+  // ---------------------------------------------------------------------------------//
+  {
+    return members;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  void setMembers (List<Member> members)
+  // ---------------------------------------------------------------------------------//
+  {
+    this.members = members;
   }
 
   // ---------------------------------------------------------------------------------//

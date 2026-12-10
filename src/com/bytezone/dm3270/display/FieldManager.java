@@ -1,34 +1,33 @@
 package com.bytezone.dm3270.display;
 
-import static com.bytezone.dm3270.database.DatabaseRequest.Command.CLOSE;
-
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
 
 import com.bytezone.dm3270.attributes.Attribute;
 import com.bytezone.dm3270.attributes.StartFieldAttribute;
-import com.bytezone.dm3270.database.DatabaseRequest;
-import com.bytezone.dm3270.database.DatabaseRequest.Command;
-import com.bytezone.dm3270.database.DatabaseThread;
-import com.bytezone.dm3270.database.Initiator;
-import com.bytezone.dm3270.plugins.PluginData;
-import com.bytezone.dm3270.plugins.PluginField;
-import com.bytezone.dm3270.plugins.ScreenLocation;
-import com.bytezone.dm3270.utilities.Site;
+import com.bytezone.dm3270.datasets.DatasetStore;
+import com.bytezone.dm3270.screen.ContextManager;
+import com.bytezone.dm3270.screen.Field;
+import com.bytezone.dm3270.screen.FieldHost;
+import com.bytezone.dm3270.screen.ScreenContext;
+import com.bytezone.dm3270.screen.ScreenDimensions;
+import com.bytezone.dm3270.screen.ScreenPosition;
+import com.bytezone.dm3270.watch.ScreenChangeListener;
+import com.bytezone.dm3270.watch.ScreenChangeSource;
+import com.bytezone.dm3270.watch.ScreenFields;
+import com.bytezone.dm3270.watch.ScreenWatcher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class FieldManager implements Initiator
+public class FieldManager implements ScreenFields, ScreenChangeSource
 {
   private static final Logger logger = LoggerFactory.getLogger (FieldManager.class);
 
-  private final Screen screen;
+  private final FieldHost screen;
   private ScreenWatcher screenWatcher;
   private final ContextManager contextManager;
   private ScreenDimensions screenDimensions;
@@ -42,33 +41,19 @@ public class FieldManager implements Initiator
   private int hiddenProtectedFields;
   private int hiddenUnprotectedFields;
 
-  private BlockingQueue<DatabaseRequest> queue;
-  private DatabaseThread databaseThread;
+  private final DatasetStore datasetStore;
 
-  FieldManager (Screen screen, ContextManager contextManager,
-      ScreenDimensions screenDimensions, Site serverSite)
+  FieldManager (FieldHost screen, ContextManager contextManager,
+      ScreenDimensions screenDimensions, DatasetStore datasetStore)
   {
     this.screen = screen;
     this.contextManager = contextManager;
     this.screenDimensions = screenDimensions;
+    this.datasetStore = datasetStore;
 
-    if (serverSite != null)
-    {
-      queue = new ArrayBlockingQueue<> (64);
-      databaseThread = new DatabaseThread (serverSite.getName () + ".db", queue);
-      databaseThread.start ();
-      try
-      {
-        queue.put (new DatabaseRequest (this, Command.OPEN));
-        //        queue.put (new DatabaseRequest (this, Command.CREATE));
-      }
-      catch (InterruptedException e)
-      {
-        logger.error ("Interrupted while putting OPEN request in queue", e);
-      }
-    }
+    datasetStore.open (report -> logger.debug ("{}", report));
 
-    screenWatcher = new ScreenWatcher (this, screenDimensions, queue);
+    screenWatcher = new ScreenWatcher (this, screenDimensions, datasetStore);
   }
 
   // ScreenWatcher is never deleted, but most (not all) of its fields are refreshed
@@ -80,7 +65,7 @@ public class FieldManager implements Initiator
   void setScreenDimensions (ScreenDimensions screenDimensions)
   {
     this.screenDimensions = screen.getScreenDimensions ();
-    screenWatcher = new ScreenWatcher (this, screenDimensions, queue);
+    screenWatcher = new ScreenWatcher (this, screenDimensions, datasetStore);
   }
 
   // called by Screen.clearScreen()
@@ -93,15 +78,7 @@ public class FieldManager implements Initiator
 
   void close ()
   {
-    if (queue != null)
-      try
-      {
-        queue.put (new DatabaseRequest (this, CLOSE));
-      }
-      catch (InterruptedException e)
-      {
-        logger.error ("Interrupted while putting CLOSE request in queue", e);
-      }
+    datasetStore.close (report -> logger.debug ("{}", report));
   }
 
   // this is called after the pen and screen positions have been modified
@@ -191,6 +168,7 @@ public class FieldManager implements Initiator
     return unprotectedFields;
   }
 
+  @Override
   public List<Field> getFields ()
   {
     return fields;
@@ -213,14 +191,16 @@ public class FieldManager implements Initiator
   // Field utilities
   // ---------------------------------------------------------------------------------//
 
-  List<Field> getRowFields (int requestedRow)
+  @Override
+  public List<Field> getRowFields (int requestedRow)
   {
     int firstLocation = requestedRow * screenDimensions.columns;
     int lastLocation = firstLocation + screenDimensions.columns - 1;
     return getFieldsInRange (firstLocation, lastLocation);
   }
 
-  List<Field> getRowFields (int requestedRowFrom, int rows)
+  @Override
+  public List<Field> getRowFields (int requestedRowFrom, int rows)
   {
     int firstLocation = requestedRowFrom * screenDimensions.columns;
     int lastLocation = (requestedRowFrom + rows) * screenDimensions.columns - 1;
@@ -243,39 +223,27 @@ public class FieldManager implements Initiator
     return rowFields;
   }
 
-  boolean textMatches (Field field, String text)
-  {
-    return text.equals (field.getText ());
-  }
-
-  boolean textMatches (int fieldNo, String text)
+  @Override
+  public boolean textMatches (int fieldNo, String text)
   {
     return text.equals (fields.get (fieldNo).getText ());
   }
 
-  boolean textMatches (Field field, String text, int location)
-  {
-    return field.getFirstLocation () == location && text.equals (field.getText ());
-  }
-
-  boolean textMatches (int fieldNo, String text, int location)
+  @Override
+  public boolean textMatches (int fieldNo, String text, int location)
   {
     Field field = fields.get (fieldNo);
     return field.getFirstLocation () == location && text.equals (field.getText ());
   }
 
-  boolean textMatchesTrim (Field field, String text)
+  @Override
+  public boolean textMatchesTrim (Field field, String text)
   {
     return text.equals (field.getText ().trim ());
   }
 
-  boolean textMatchesTrim (Field field, String text, int location)
-  {
-    return field.getFirstLocation () == location
-        && text.equals (field.getText ().trim ());
-  }
-
-  List<String> getMenus ()
+  @Override
+  public List<String> getMenus ()
   {
     List<String> menus = new ArrayList<> ();
 
@@ -296,21 +264,6 @@ public class FieldManager implements Initiator
   }
 
   // ---------------------------------------------------------------------------------//
-  // Convert internal Fields to ScreenFields for use by plugins
-  // ---------------------------------------------------------------------------------//
-
-  public PluginData getPluginScreen (int sequence, ScreenLocation screenLocation)
-  {
-    List<PluginField> pluginFields = new ArrayList<> ();
-    int count = 0;
-
-    for (Field field : fields)
-      pluginFields.add (field.getPluginField (sequence, count++));
-
-    return new PluginData (sequence, screenLocation, pluginFields);
-  }
-
-  // ---------------------------------------------------------------------------------//
   // ScreenChangeListeners
   // ---------------------------------------------------------------------------------//
 
@@ -321,16 +274,11 @@ public class FieldManager implements Initiator
     screenChangeListeners.forEach (listener -> listener.screenChanged (screenWatcher));
   }
 
+  @Override
   public void addScreenChangeListener (ScreenChangeListener listener)
   {
     if (!screenChangeListeners.contains (listener))
       screenChangeListeners.add (listener);
-  }
-
-  public void removeScreenChangeListener (ScreenChangeListener listener)
-  {
-    if (screenChangeListeners.contains (listener))
-      screenChangeListeners.remove (listener);
   }
 
   // ---------------------------------------------------------------------------------//
@@ -471,9 +419,4 @@ public class FieldManager implements Initiator
     return text.toString ();
   }
 
-  @Override
-  public void processResult (DatabaseRequest request)
-  {
-    logger.debug ("{}", request);
-  }
 }

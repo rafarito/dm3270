@@ -3,6 +3,8 @@ package com.bytezone.dm3270.filetransfer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.bytezone.dm3270.screen.ScreenTarget;
+
 public class FileTransferInboundSF extends FileTransferSF
 {
   private static final Logger logger = LoggerFactory.getLogger (FileTransferInboundSF.class);
@@ -44,5 +46,11 @@ public class FileTransferInboundSF extends FileTransferSF
       logger.debug ("-----------------------------------------"
           + "------------------------------");
     }
+  }
+
+  // Campo inbound (terminal -> host); quem aciona TransferManager e FileTransferOutboundSF.
+  @Override
+  public void process (ScreenTarget screen)
+  {
   }
 }

@@ -6,14 +6,13 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.util.concurrent.Executor;
 
-import com.bytezone.dm3270.application.Mainframe;
 import com.bytezone.dm3270.commands.Command;
 import com.bytezone.dm3270.telnet.TelnetCommand;
 import com.bytezone.dm3270.telnet.TelnetSubcommand;
 import com.bytezone.dm3270.telnet.TerminalTypeSubcommand;
 
-import javafx.application.Platform;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,11 +35,15 @@ public class MainframeServer implements Runnable
 
   private Mainframe mainframe;
 
+  // Executor da thread de UI (Platform::runLater em producao, Runnable::run em testes).
+  private final Executor uiThread;
+
   // ---------------------------------------------------------------------------------//
-  public MainframeServer (int port)
+  public MainframeServer (int port, Executor uiThread)
   // ---------------------------------------------------------------------------------//
   {
     this.port = port;
+    this.uiThread = uiThread;
   }
 
   // ---------------------------------------------------------------------------------//
@@ -100,7 +103,7 @@ public class MainframeServer implements Runnable
         {
           bytesRead = sanitise (buffer, bytesRead);       // remove 0xFF bytes
           Command command = Command.getReply (buffer, 0, bytesRead);
-          Platform.runLater ( () -> mainframe.receiveCommand (command));
+          uiThread.execute ( () -> mainframe.receiveCommand (command));
         }
       }
     }

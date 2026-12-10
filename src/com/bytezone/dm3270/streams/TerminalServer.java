@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
-import com.bytezone.dm3270.streams.TelnetSocket.Source;
+import com.bytezone.dm3270.runtime.Source;
 import com.bytezone.dm3270.utilities.Dm3270Utility;
 
 import org.slf4j.Logger;
@@ -20,6 +20,9 @@ public class TerminalServer implements Runnable
 // -----------------------------------------------------------------------------------//
 {
   private static final Logger logger = LoggerFactory.getLogger (TerminalServer.class);
+
+  // Limita o connect a 10s para evitar a espera padrao do SO (~21s no Windows) sem retorno.
+  private static final int CONNECT_TIMEOUT_MILLIS = 10_000;
 
   private final int serverPort;
   private final String serverURL;
@@ -35,6 +38,7 @@ public class TerminalServer implements Runnable
   private volatile boolean connected;
 
   private final BufferListener telnetListener;
+  private ConnectionListener connectionListener;
   private final boolean debug = false;
 
   // ---------------------------------------------------------------------------------//
@@ -47,6 +51,13 @@ public class TerminalServer implements Runnable
     this.telnetListener = listener;
     this.useTls = useTls;
     this.trustAll = trustAll;
+  }
+
+  // ---------------------------------------------------------------------------------//
+  public void setConnectionListener (ConnectionListener connectionListener)
+  // ---------------------------------------------------------------------------------//
+  {
+    this.connectionListener = connectionListener;
   }
 
   // ---------------------------------------------------------------------------------//
@@ -100,8 +111,13 @@ public class TerminalServer implements Runnable
       // desligamento e nao interessa a ninguem.
       if (!connected)
       {
-        logger.error ("TerminalServer nao conectou: {}", e.getMessage (), e);
+        logger.error ("TerminalServer nao conectou a {}:{} - {}", serverURL, serverPort,
+                      e.getMessage (), e);
         close ();
+
+        // Apos close(), para que o erro fique depois do resumo do telnet na tela.
+        if (connectionListener != null)
+          connectionListener.connectionFailed (serverURL, serverPort, reasonFor (e));
       }
       else if (running)
       {
@@ -111,16 +127,16 @@ public class TerminalServer implements Runnable
     }
   }
 
+  // Abre TCP com timeout antes do TLS para nao relatar falha de rede como erro de TLS.
   // ---------------------------------------------------------------------------------//
   private Socket createSocket () throws IOException
   // ---------------------------------------------------------------------------------//
   {
+    Socket socket = new Socket ();
+    socket.connect (new InetSocketAddress (serverURL, serverPort), CONNECT_TIMEOUT_MILLIS);
+
     if (!useTls)
-    {
-      Socket s = new Socket ();
-      s.connect (new InetSocketAddress (serverURL, serverPort));
-      return s;
-    }
+      return socket;
 
     try
     {
@@ -128,16 +144,64 @@ public class TerminalServer implements Runnable
           ? (SSLSocketFactory) SslContextFactory.createTrustAll ().getSocketFactory ()
           : (SSLSocketFactory) SslContextFactory.createDefault ().getSocketFactory ();
 
-      SSLSocket sslSocket = (SSLSocket) factory.createSocket (serverURL, serverPort);
+      SSLSocket sslSocket =
+          (SSLSocket) factory.createSocket (socket, serverURL, serverPort, true);
       sslSocket.setEnabledProtocols (new String[] { "TLSv1.2", "TLSv1.3" });
       sslSocket.startHandshake ();
       return sslSocket;
     }
     catch (Exception e)
     {
+      // o TCP ja subiu: se o TLS falha, o socket precisa ser fechado aqui, senao vaza
+      closeQuietly (socket);
+
       throw new IOException ("Falha no handshake TLS com " + serverURL
           + ":" + serverPort + " — " + e.getMessage (), e);
     }
+  }
+
+  // ---------------------------------------------------------------------------------//
+  private static void closeQuietly (Socket socket)
+  // ---------------------------------------------------------------------------------//
+  {
+    try
+    {
+      socket.close ();
+    }
+    catch (IOException suppressed)
+    {
+      logger.debug ("Falha ao fechar o socket apos erro de TLS", suppressed);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------//
+  private static String reasonFor (IOException e)
+  // ---------------------------------------------------------------------------------//
+  {
+    if (e instanceof java.net.UnknownHostException)
+      return "nome do servidor nao encontrado";
+
+    if (e instanceof java.net.SocketTimeoutException)
+      return "o servidor nao respondeu no tempo limite - verifique se esta ligado e "
+          + "alcancavel pela rede";
+
+    if (e instanceof java.net.ConnectException)
+    {
+      String message = e.getMessage () == null ? "" : e.getMessage ().toLowerCase ();
+
+      if (message.contains ("refused") || message.contains ("recusad"))
+        return "conexao recusada - o servidor esta alcancavel, mas nada escuta nessa porta";
+
+      if (message.contains ("timed out") || message.contains ("esgotad"))
+        return "o servidor nao respondeu - verifique se esta ligado e alcancavel pela rede";
+
+      return "nao foi possivel abrir a conexao";
+    }
+
+    if (e instanceof java.net.NoRouteToHostException)
+      return "sem rota para o servidor";
+
+    return e.getMessage () == null ? e.getClass ().getSimpleName () : e.getMessage ();
   }
 
   // ---------------------------------------------------------------------------------//
